@@ -423,6 +423,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setDisplayZoomControls(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         view.setFocusable(false);
+        view.resumeTimers();
 
         view.setWebViewClient(new WebViewClient() {
             @Override
@@ -580,7 +581,6 @@ public class MainActivity extends AppCompatActivity {
             wv.clearHistory();
             if (!webViewPaused) {
                 wv.onPause();
-                wv.pauseTimers();
                 webViewPaused = true;
             }
             wv.setVisibility(View.GONE);
@@ -593,8 +593,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         try {
+            wv.resumeTimers();
             if (webViewPaused) {
-                wv.resumeTimers();
                 wv.onResume();
                 webViewPaused = false;
             }
