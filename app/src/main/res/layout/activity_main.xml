@@ -1,77 +1,139 @@
-<RelativeLayout
+<?xml version="1.0" encoding="utf-8"?>
+<merge
     xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
-    android:id="@+id/main_browse_fragment"
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
     tools:deviceIds="tv"
     tools:context=".MainActivity">
 
+    <!-- Playback layers: system WebView + hardware native SurfaceView + fullscreen container -->
     <FrameLayout
         android:id="@+id/webViewContainer"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:background="#FF000000"
         android:descendantFocusability="blocksDescendants">
 
-        <com.tencent.smtt.sdk.WebView
-            android:id="@+id/webView0"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone" />
-
-        <com.tencent.smtt.sdk.WebView
+        <android.webkit.WebView
             android:id="@+id/webView1"
             android:layout_width="match_parent"
             android:layout_height="match_parent" />
 
+        <FrameLayout
+            android:id="@+id/nativePlayerContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#FF000000"
+            android:visibility="gone">
+
+            <SurfaceView
+                android:id="@+id/nativeSurfaceView"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_gravity="center" />
+        </FrameLayout>
+
+        <FrameLayout
+            android:id="@+id/fullscreenContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:background="#FF000000"
+            android:visibility="gone" />
     </FrameLayout>
 
-
+    <!-- Numeric channel input HUD (top-end within TV overscan safe margin) -->
     <TextView
         android:id="@+id/inputTextView"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignTop="@id/webViewContainer"
-        android:layout_alignStart="@id/webViewContainer"
-        android:layout_marginStart="16dp"
-        android:layout_marginTop="16dp"
-        android:textSize="48sp"
-        android:textColor="#FFFFFF"
-        android:background="#80000000"/>
+        android:layout_gravity="top|end"
+        android:layout_marginTop="28dp"
+        android:layout_marginEnd="48dp"
+        android:background="@drawable/bg_tv_hud_card"
+        android:fontFamily="sans-serif-medium"
+        android:paddingStart="24dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="24dp"
+        android:paddingBottom="10dp"
+        android:textColor="@color/tv_text_primary"
+        android:textSize="44sp"
+        android:visibility="invisible" />
 
+    <!-- Android TV bottom floating "Now Playing" EPG HUD -->
     <LinearLayout
         android:id="@+id/epgOverlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_centerHorizontal="true"
-        android:layout_alignParentBottom="true"
-        android:layout_marginBottom="50dp"
-        android:orientation="vertical"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="48dp"
+        android:layout_marginEnd="48dp"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_tv_hud_card"
         android:gravity="center_vertical"
-        android:padding="16dp"
-        android:background="@drawable/rounded_background"
+        android:orientation="vertical"
+        android:paddingStart="28dp"
+        android:paddingTop="20dp"
+        android:paddingEnd="28dp"
+        android:paddingBottom="20dp"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/overlayChannelText"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:textSize="24sp"
-            android:textStyle="bold"
-            android:textColor="#FFFFFF" />
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:id="@+id/overlayChannelNum"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:background="@drawable/bg_tv_chip"
+                android:fontFamily="sans-serif-medium"
+                android:paddingStart="12dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="3dp"
+                android:textColor="@color/tv_text_primary"
+                android:textSize="18sp" />
+
+            <TextView
+                android:id="@+id/overlayChannelText"
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:layout_weight="1"
+                android:ellipsize="end"
+                android:fontFamily="sans-serif-medium"
+                android:singleLine="true"
+                android:textColor="@color/tv_text_primary"
+                android:textSize="24sp"
+                android:textStyle="bold" />
+
+            <TextView
+                android:id="@+id/overlaySourceBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="12dp"
+                android:background="@drawable/bg_tv_chip"
+                android:paddingStart="12dp"
+                android:paddingTop="3dp"
+                android:paddingEnd="12dp"
+                android:paddingBottom="3dp"
+                android:textColor="@color/tv_text_secondary"
+                android:textSize="15sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/overlayNowText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
-            android:textSize="20sp"
-            android:textColor="#FFFFFF" />
+            android:layout_marginTop="10dp"
+            android:textColor="@color/tv_text_primary"
+            android:textSize="20sp" />
 
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="8dp"
             android:gravity="center_vertical"
             android:orientation="horizontal">
 
@@ -79,240 +141,287 @@
                 android:id="@+id/overlayProgress"
                 style="?android:attr/progressBarStyleHorizontal"
                 android:layout_width="0dp"
-                android:layout_height="8dp"
+                android:layout_height="6dp"
                 android:layout_weight="1"
-                android:max="100" />
+                android:max="100"
+                android:progressDrawable="@drawable/tv_progress_drawable" />
 
             <TextView
                 android:id="@+id/overlayRemainText"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginStart="10dp"
-                android:textSize="16sp"
-                android:textColor="#FFFFFF" />
+                android:layout_marginStart="12dp"
+                android:textColor="@color/tv_text_secondary"
+                android:textSize="15sp" />
         </LinearLayout>
 
         <TextView
             android:id="@+id/overlayNextText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginTop="4dp"
-            android:textSize="18sp"
-            android:textColor="#CCFFFFFF" />
+            android:layout_marginTop="6dp"
+            android:textColor="@color/tv_text_secondary"
+            android:textSize="17sp" />
     </LinearLayout>
 
-
-    <RelativeLayout
+    <!-- Minimalist cinema channel-switch veil -->
+    <FrameLayout
         android:id="@+id/loadingOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:background="@color/loading_background"
-        android:alpha="0.9"
         android:visibility="gone">
 
-        <TextView
-            android:id="@+id/loadingText"
+        <LinearLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_centerInParent="true"
-            android:layout_marginBottom="16dp"
-            android:text="正在切换频道..."
-            android:textColor="#FFFFFF"
-            android:textSize="36sp" />
+            android:layout_gravity="center"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:paddingStart="48dp"
+            android:paddingEnd="48dp">
+
+            <ProgressBar
+                android:id="@+id/loadingSpinner"
+                style="?android:attr/progressBarStyle"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:indeterminate="true" />
+
+            <TextView
+                android:id="@+id/loadingText"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:fontFamily="sans-serif-medium"
+                android:text="@string/loading_channel_default"
+                android:textColor="@color/tv_text_primary"
+                android:textSize="32sp" />
+        </LinearLayout>
 
         <TextView
             android:id="@+id/CoreText"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_alignParentBottom="true"
-            android:layout_centerHorizontal="true"
-            android:layout_marginBottom="24dp"
-            android:text="系统 WebView"
-            android:textColor="#99FFFFFF"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="32dp"
+            android:background="@drawable/bg_tv_chip"
+            android:paddingStart="16dp"
+            android:paddingTop="6dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="6dp"
+            android:text="@string/core_engine_default"
+            android:textColor="@color/tv_text_secondary"
             android:textSize="14sp" />
+    </FrameLayout>
 
-    </RelativeLayout>
-
+    <!-- Floating centered Android TV quick-action pill dock -->
     <LinearLayout
         android:id="@+id/menuOverlay"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentBottom="true"
-        android:background="#88000000"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginStart="48dp"
+        android:layout_marginEnd="48dp"
+        android:layout_marginBottom="36dp"
+        android:background="@drawable/bg_tv_hud_card"
         android:focusable="true"
+        android:gravity="center"
         android:orientation="horizontal"
-        android:padding="16dp"
+        android:paddingStart="14dp"
+        android:paddingTop="12dp"
+        android:paddingEnd="14dp"
+        android:paddingBottom="12dp"
         android:visibility="gone">
 
-        <!-- 切换源 -->
+        <!-- 0: 切换源 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="4dp"
+            android:layout_margin="6dp"
             android:background="@drawable/menu_pill_selector"
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:padding="12dp">
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@string/menu_source"
                 android:src="@drawable/ic_tv_source" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="切换源"
-                android:textColor="#FFFFFF"
+                android:text="@string/menu_source"
+                android:textColor="@color/tv_text_primary"
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <!-- 刷新 -->
+        <!-- 1: 刷新 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="4dp"
+            android:layout_margin="6dp"
             android:background="@drawable/menu_pill_selector"
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:padding="12dp">
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@string/menu_refresh"
                 android:src="@drawable/ic_tv_refresh" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="刷新页面"
-                android:textColor="#FFFFFF"
+                android:text="@string/menu_refresh"
+                android:textColor="@color/tv_text_primary"
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <!-- 播放 -->
+        <!-- 2: 播放/暂停 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="4dp"
+            android:layout_margin="6dp"
             android:background="@drawable/menu_pill_selector"
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:padding="12dp">
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@string/menu_play"
                 android:src="@drawable/ic_tv_play" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="播放"
-                android:textColor="#FFFFFF"
+                android:text="@string/menu_play"
+                android:textColor="@color/tv_text_primary"
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <!-- 全屏 -->
+        <!-- 3: 全屏 / 画面比例 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="4dp"
+            android:layout_margin="6dp"
             android:background="@drawable/menu_pill_selector"
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:padding="12dp">
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@string/menu_fullscreen"
                 android:src="@drawable/ic_tv_fullscreen" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="切换全屏"
-                android:textColor="#FFFFFF"
+                android:text="@string/menu_fullscreen"
+                android:textColor="@color/tv_text_primary"
                 android:textSize="18sp" />
         </LinearLayout>
 
-        <!-- 静音 -->
+        <!-- 4: 静音 -->
         <LinearLayout
-            android:layout_width="0dp"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:layout_margin="4dp"
+            android:layout_margin="6dp"
             android:background="@drawable/menu_pill_selector"
             android:focusable="true"
             android:gravity="center"
             android:orientation="horizontal"
-            android:padding="12dp">
+            android:paddingStart="18dp"
+            android:paddingTop="12dp"
+            android:paddingEnd="18dp"
+            android:paddingBottom="12dp">
 
             <ImageView
-                android:layout_width="24dp"
-                android:layout_height="24dp"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:contentDescription="@string/menu_mute"
                 android:src="@drawable/ic_tv_mute" />
 
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginStart="8dp"
-                android:text="静音"
-                android:textColor="#FFFFFF"
+                android:text="@string/menu_mute"
+                android:textColor="@color/tv_text_primary"
                 android:textSize="18sp" />
         </LinearLayout>
-
     </LinearLayout>
 
+    <!-- Left multi-column Android TV channel & 8-day EPG guide drawer -->
     <LinearLayout
         android:id="@+id/drawerContainer"
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
+        android:layout_gravity="start"
         android:orientation="horizontal">
 
-        <!-- 一级菜单：大类 -->
+        <!-- Column 1: Top categories -->
         <LinearLayout
             android:id="@+id/DrawerLayout"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_gravity="start"
-            android:background="#88000000"
+            android:background="@color/tv_drawer_col1"
             android:focusable="true"
             android:focusableInTouchMode="true"
             android:orientation="vertical"
-            android:padding="4dp"
-            android:visibility="gone">
+            android:paddingStart="28dp"
+            android:paddingTop="28dp"
+            android:paddingEnd="14dp"
+            android:paddingBottom="28dp"
+            android:visibility="gone" />
 
-        </LinearLayout>
-
-        <!-- 二级菜单：详细频道 -->
+        <!-- Column 2: Channel list -->
         <LinearLayout
             android:id="@+id/DrawerLayoutDetailed"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:layout_gravity="start"
-            android:background="#88000000"
+            android:background="@color/tv_drawer_col2"
             android:orientation="vertical"
-            android:padding="4dp"
+            android:paddingStart="10dp"
+            android:paddingTop="24dp"
+            android:paddingEnd="10dp"
+            android:paddingBottom="24dp"
             android:visibility="gone">
 
-            <!-- 央视频道的二级菜单 -->
             <ScrollView
                 android:id="@+id/CCTVScroll"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent">
+                android:layout_height="match_parent"
+                android:scrollbars="none">
+
                 <LinearLayout
                     android:id="@+id/subMenuCCTV"
                     android:layout_width="match_parent"
@@ -320,11 +429,12 @@
                     android:orientation="vertical" />
             </ScrollView>
 
-            <!-- 地方频道的二级菜单 -->
             <ScrollView
                 android:id="@+id/LocalScroll"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent">
+                android:layout_height="match_parent"
+                android:scrollbars="none">
+
                 <LinearLayout
                     android:id="@+id/subMenuLocal"
                     android:layout_width="match_parent"
@@ -333,12 +443,13 @@
             </ScrollView>
         </LinearLayout>
 
-        <!-- EPG 日期列 -->
+        <!-- Column 3: 8-day EPG date rail -->
         <ScrollView
             android:id="@+id/EpgDateScroll"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:background="#88000000"
+            android:background="@color/tv_drawer_col3"
+            android:scrollbars="none"
             android:visibility="gone">
 
             <LinearLayout
@@ -346,15 +457,19 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="4dp" />
+                android:paddingStart="8dp"
+                android:paddingTop="24dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="24dp" />
         </ScrollView>
 
-        <!-- EPG 节目表栏 -->
+        <!-- Column 4: Daily EPG program schedule -->
         <ScrollView
             android:id="@+id/EpgScheduleScroll"
             android:layout_width="wrap_content"
             android:layout_height="match_parent"
-            android:background="#88000000"
+            android:background="@color/tv_drawer_col4"
+            android:scrollbars="none"
             android:visibility="gone">
 
             <LinearLayout
@@ -362,11 +477,10 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:orientation="vertical"
-                android:padding="4dp" />
+                android:paddingStart="10dp"
+                android:paddingTop="24dp"
+                android:paddingEnd="18dp"
+                android:paddingBottom="24dp" />
         </ScrollView>
-
     </LinearLayout>
-
-
-
-</RelativeLayout>
+</merge>

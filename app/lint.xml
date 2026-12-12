@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- Intentional for Yangshipin / CCTV.com WASM video playback inside zero-X5 system WebView -->
+    <issue id="SetJavaScriptEnabled" severity="ignore" />
+    <issue id="JavascriptInterface" severity="ignore" />
+    <issue id="WebViewApiAvailability" severity="ignore" />
+    <issue id="WebViewClientOnReceivedSslError" severity="ignore" />
+
+    <!-- Intentional for Sony BRAVIA Android 9/10 TV compatibility -->
+    <issue id="OldTargetApi" severity="ignore" />
+    <issue id="ExpiredTargetSdkVersion" severity="ignore" />
+    <issue id="LockedOrientationActivity" severity="ignore" />
+    <issue id="AllowBackup" severity="ignore" />
+    <issue id="MissingLeanbackLauncher" severity="ignore" />
+
+    <!-- App is intentionally Chinese-only for CCTV / Chinese satellite TV -->
+    <issue id="HardcodedText" severity="ignore" />
+    <issue id="SetTextI18n" severity="ignore" />
+    <issue id="RtlSymmetry" severity="ignore" />
+    <issue id="RtlHardcoded" severity="ignore" />
+
+    <!-- User-chosen Apple TV style square TV banner/icon -->
+    <issue id="IconLauncherShape" severity="ignore" />
+    <issue id="IconLocation" severity="ignore" />
+
+    <!-- Dependency version pinning is deliberate for minSdk 21 / Java 15 stability -->
+    <issue id="GradleDependency" severity="ignore" />
+    <issue id="NewerVersionAvailable" severity="ignore" />
+
+    <!-- Strict correctness & performance checks -->
+    <issue id="NewApi" severity="error" />
+    <issue id="InlinedApi" severity="error" />
+    <issue id="HandlerLeak" severity="error" />
+    <issue id="UnusedResources" severity="error" />
+    <issue id="Overdraw" severity="error" />
+    <issue id="CutPasteId" severity="error" />
+    <issue id="DisableBaselineAlignment" severity="error" />
+    <issue id="ContentDescription" severity="error" />
+</lint>

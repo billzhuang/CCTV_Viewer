@@ -1,0 +1,189 @@
+package com.eanyatonic.cctvViewer;
+
+/**
+ * Pure state machine that detects expired HLS tokens, frozen video frames,
+ * unexpected pauses, and CDN 401/403/410 auth errors, deciding when to
+ * soft-resume or reload the live stream with exponential cooldown backoff.
+ */
+public final class PlaybackWatchdog {
+
+    public enum Action {
+        NONE,
+        TRY_PLAY,
+        RELOAD_STREAM
+    }
+
+    static final long STALL_TIMEOUT_MS = 20_000L;
+    static final long HEALTHY_RESET_MS = 30_000L;
+    static final long AUTH_ERROR_WINDOW_MS = 30_000L;
+    static final int AUTH_ERROR_THRESHOLD = 2;
+    static final int FALLBACK_AFTER_RECOVERIES = 2;
+    private static final long[] COOLDOWNS_MS = {5_000L, 15_000L, 30_000L, 60_000L};
+
+    private double lastMediaTimeSec = -1.0;
+    private long lastProgressWallMs = 0L;
+    private long healthySinceWallMs = 0L;
+    private long lastRecoveryWallMs = 0L;
+    private int consecutiveRecoveries = 0;
+    private int recentAuthErrors = 0;
+    private long firstAuthErrorWallMs = 0L;
+    private boolean userPaused = false;
+    private boolean streamStarted = false;
+
+    public void onChannelLoadStarted(long nowMs) {
+        lastMediaTimeSec = -1.0;
+        lastProgressWallMs = nowMs;
+        healthySinceWallMs = 0L;
+        recentAuthErrors = 0;
+        firstAuthErrorWallMs = 0L;
+        userPaused = false;
+        streamStarted = false;
+    }
+
+    public void onManualChannelChange(long nowMs) {
+        consecutiveRecoveries = 0;
+        lastRecoveryWallMs = 0L;
+        onChannelLoadStarted(nowMs);
+    }
+
+    public boolean shouldFallbackToAlternate(boolean hasFallback) {
+        return hasFallback && consecutiveRecoveries >= FALLBACK_AFTER_RECOVERIES;
+    }
+
+    public void onFallbackActivated(long nowMs) {
+        consecutiveRecoveries = 0;
+        lastRecoveryWallMs = 0L;
+        onChannelLoadStarted(nowMs);
+    }
+
+    public void setUserPaused(boolean paused, long nowMs) {
+        this.userPaused = paused;
+        if (!paused) {
+            lastProgressWallMs = nowMs;
+        }
+    }
+
+    public boolean isUserPaused() {
+        return userPaused;
+    }
+
+    public int getConsecutiveRecoveries() {
+        return consecutiveRecoveries;
+    }
+
+    public void recordProgress(long nowMs) {
+        streamStarted = true;
+        lastProgressWallMs = nowMs;
+        if (healthySinceWallMs == 0L) {
+            healthySinceWallMs = nowMs;
+        } else if (nowMs - healthySinceWallMs >= HEALTHY_RESET_MS) {
+            consecutiveRecoveries = 0;
+        }
+    }
+
+    /**
+     * Evaluates periodic playback telemetry from HTML5 {@code <video>} or native player.
+     */
+    public Action onHeartbeat(double mediaTimeSec, boolean paused, boolean ended, boolean hasError, long nowMs) {
+        if (userPaused && !hasError && !ended) {
+            lastProgressWallMs = nowMs;
+            return Action.NONE;
+        }
+        if (hasError || ended) {
+            return triggerReloadIfAllowed(nowMs);
+        }
+        if (mediaTimeSec > 0.0 && (lastMediaTimeSec < 0.0 || mediaTimeSec > lastMediaTimeSec + 0.05)) {
+            lastMediaTimeSec = mediaTimeSec;
+            recordProgress(nowMs);
+            return Action.NONE;
+        }
+        if (lastProgressWallMs == 0L) {
+            lastProgressWallMs = nowMs;
+        }
+        long stalledMs = nowMs - lastProgressWallMs;
+        if (stalledMs >= STALL_TIMEOUT_MS) {
+            return triggerReloadIfAllowed(nowMs);
+        }
+        if (paused && streamStarted && stalledMs >= 5_000L) {
+            return Action.TRY_PLAY;
+        }
+        return Action.NONE;
+    }
+
+    /**
+     * Called when WebView reports an HTTP error on a playlist or media segment (e.g. 401/403/410 token expiry).
+     */
+    public Action onHttpError(int statusCode, String url, long nowMs) {
+        if (statusCode != 401 && statusCode != 403 && statusCode != 410) {
+            return Action.NONE;
+        }
+        if (!isLiveStreamUrl(url)) {
+            return Action.NONE;
+        }
+        if (firstAuthErrorWallMs == 0L || nowMs - firstAuthErrorWallMs > AUTH_ERROR_WINDOW_MS) {
+            firstAuthErrorWallMs = nowMs;
+            recentAuthErrors = 1;
+        } else {
+            recentAuthErrors++;
+        }
+        if (recentAuthErrors >= AUTH_ERROR_THRESHOLD) {
+            recentAuthErrors = 0;
+            firstAuthErrorWallMs = 0L;
+            return triggerReloadIfAllowed(nowMs);
+        }
+        return Action.NONE;
+    }
+
+    /**
+     * Native-side wall-clock check in case the page or JS timer completely froze without sending heartbeats.
+     */
+    public Action onSilentCheck(long nowMs) {
+        if (userPaused) {
+            return Action.NONE;
+        }
+        if (lastProgressWallMs == 0L) {
+            lastProgressWallMs = nowMs;
+            return Action.NONE;
+        }
+        if (nowMs - lastProgressWallMs >= STALL_TIMEOUT_MS * 2L) {
+            return triggerReloadIfAllowed(nowMs);
+        }
+        return Action.NONE;
+    }
+
+    public Action onExplicitStall(long nowMs) {
+        if (userPaused) {
+            return Action.NONE;
+        }
+        return triggerReloadIfAllowed(nowMs);
+    }
+
+    private Action triggerReloadIfAllowed(long nowMs) {
+        long cooldown = currentCooldownMs();
+        if (lastRecoveryWallMs > 0L && nowMs - lastRecoveryWallMs < cooldown) {
+            return Action.NONE;
+        }
+        lastRecoveryWallMs = nowMs;
+        consecutiveRecoveries++;
+        healthySinceWallMs = 0L;
+        lastProgressWallMs = nowMs;
+        return Action.RELOAD_STREAM;
+    }
+
+    long currentCooldownMs() {
+        int idx = Math.min(consecutiveRecoveries, COOLDOWNS_MS.length - 1);
+        return COOLDOWNS_MS[Math.max(0, idx)];
+    }
+
+    static boolean isLiveStreamUrl(String url) {
+        if (url == null || url.isEmpty()) {
+            return false;
+        }
+        String path = StreamSniffer.stripQuery(url.toLowerCase(java.util.Locale.US));
+        return path.endsWith(".m3u8")
+                || path.endsWith(".ts")
+                || path.endsWith(".m4s")
+                || path.endsWith(".aac")
+                || path.endsWith(".flv");
+    }
+}

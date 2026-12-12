@@ -1,5 +1,12 @@
 <resources>
-    <color name="loading_background">#232323</color>
-    <color name="settings_background">#232323</color>
+    <color name="loading_background">#F2080A0F</color>
+    <color name="settings_background">#FF0C0F16</color>
     <color name="tv_focus_blue">#FF5DA9E9</color>
+    <color name="tv_surface_card">#E810131A</color>
+    <color name="tv_drawer_col1">#F20B0E15</color>
+    <color name="tv_drawer_col2">#EB101520</color>
+    <color name="tv_drawer_col3">#E6141A27</color>
+    <color name="tv_drawer_col4">#E0181F2E</color>
+    <color name="tv_text_primary">#FFFFFFFF</color>
+    <color name="tv_text_secondary">#B8FFFFFF</color>
 </resources>

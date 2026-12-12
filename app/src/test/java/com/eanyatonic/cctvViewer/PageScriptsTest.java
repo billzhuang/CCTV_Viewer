@@ -1,0 +1,22 @@
+package com.eanyatonic.cctvViewer;
+
+import org.junit.Test;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+
+public class PageScriptsTest {
+
+    @Test
+    public void scriptsContainExpectedHooksAndOptimizations() {
+        assertEquals("window.__fin=5;", PageScripts.finAssignment(5));
+        assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("cctv.com"));
+        assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("yangshipin.cn"));
+        assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("animation:none!important"));
+        assertTrue(PageScripts.VIDEO_READY_JS.contains("pruneNonVideoDom"));
+        assertTrue(PageScripts.VIDEO_READY_JS.contains("CctvBridge.onVideoReady"));
+        assertTrue(PageScripts.YSP_TOGGLE_PLAY_JS.contains("querySelector('video')"));
+        assertTrue(PageScripts.CCTV_FULLSCREEN_JS.contains("player_pagefullscreen_yes_player"));
+        assertTrue(PageScripts.YSP_FULLSCREEN_JS.contains("videoFull"));
+    }
+}

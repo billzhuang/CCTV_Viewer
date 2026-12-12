@@ -3,15 +3,17 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingStart="20dp"
-    android:paddingTop="16dp"
-    android:paddingEnd="20dp"
+    android:paddingStart="52dp"
+    android:paddingTop="24dp"
+    android:paddingEnd="52dp"
     android:paddingBottom="8dp">
 
     <TextView
         android:id="@android:id/title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:textColor="#FF5DA9E9"
+        android:fontFamily="sans-serif-medium"
+        android:letterSpacing="0.06"
+        android:textColor="@color/tv_focus_blue"
         android:textSize="16sp" />
 </LinearLayout>

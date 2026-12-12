@@ -1,38 +1,42 @@
 package com.eanyatonic.cctvViewer;
 
-import static androidx.constraintlayout.motion.utils.Oscillator.TAG;
-
-import com.eanyatonic.cctvViewer.FileUtils;
-
-import android.Manifest;
-import androidx.core.content.ContextCompat;
-import androidx.core.app.ActivityCompat;
-import android.content.pm.PackageManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
-import android.content.pm.PackageInfo;
 import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.graphics.Bitmap;
-import android.graphics.Color;
-import android.graphics.PorterDuff;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
+import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.Looper;
 import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.KeyEvent;
-import android.view.MotionEvent;
+import android.view.SurfaceView;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.CookieManager;
+import android.webkit.SslErrorHandler;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
 import android.widget.Button;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
@@ -40,90 +44,25 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.preference.PreferenceManager;
 
-import java.io.ByteArrayInputStream;
-
-// X5内核代码
-import com.tencent.smtt.export.external.TbsCoreSettings;
-import com.tencent.smtt.sdk.QbSdk;
-import com.tencent.smtt.sdk.WebChromeClient;
-import com.tencent.smtt.sdk.WebSettings;
-import com.tencent.smtt.sdk.WebView;
-import com.tencent.smtt.sdk.WebViewClient;
-
-import java.util.HashMap;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
-
-// WebView内核代码
-//import android.webkit.SslErrorHandler;
-//import android.webkit.WebChromeClient;
-//import android.webkit.WebSettings;
-//import android.webkit.WebView;
-//import android.webkit.WebViewClient;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class MainActivity extends AppCompatActivity {
 
+    private static final String TAG = "MainActivity";
+
     private AudioManager audioManager;
 
-    private WebView webView0; // 导入 WebView
-    private WebView webView1; // 导入备用 WebView
-    private boolean canLoadX5 = false;
-
-    private int currentWebView = 0; // 正在使用的webView
+    private WebView webView1; // 轻量嗅探 & 兜底系统 WebView（无 X5）
+    private boolean webViewPaused = false;
     private boolean isChanging = false; // 是否正在换台
-
-    private final String[] liveUrls = { "https://tv.cctv.com/live/cctv1/", "https://tv.cctv.com/live/cctv2/",
-            "https://tv.cctv.com/live/cctv3/", "https://tv.cctv.com/live/cctv4/", "https://tv.cctv.com/live/cctv5/",
-            "https://tv.cctv.com/live/cctv6/", "https://tv.cctv.com/live/cctv7/", "https://tv.cctv.com/live/cctv8/",
-            "https://tv.cctv.com/live/cctvjilu", "https://tv.cctv.com/live/cctv10/", "https://tv.cctv.com/live/cctv11/",
-            "https://tv.cctv.com/live/cctv12/", "https://tv.cctv.com/live/cctv13/",
-            "https://tv.cctv.com/live/cctvchild", "https://tv.cctv.com/live/cctv15/",
-            "https://tv.cctv.com/live/cctv16/", "https://tv.cctv.com/live/cctv17/",
-            "https://tv.cctv.com/live/cctv5plus/", "https://tv.cctv.com/live/cctveurope",
-            "https://tv.cctv.com/live/cctvamerica/", "https://www.yangshipin.cn/tv/home?pid=600002309",
-            "https://www.yangshipin.cn/tv/home?pid=600002521", "https://www.yangshipin.cn/tv/home?pid=600002483",
-            "https://www.yangshipin.cn/tv/home?pid=600002520", "https://www.yangshipin.cn/tv/home?pid=600002475",
-            "https://www.yangshipin.cn/tv/home?pid=600002508", "https://www.yangshipin.cn/tv/home?pid=600002485",
-            "https://www.yangshipin.cn/tv/home?pid=600002509", "https://www.yangshipin.cn/tv/home?pid=600002498",
-            "https://www.yangshipin.cn/tv/home?pid=600002506", "https://www.yangshipin.cn/tv/home?pid=600002531",
-            "https://www.yangshipin.cn/tv/home?pid=600002481", "https://www.yangshipin.cn/tv/home?pid=600002516",
-            "https://www.yangshipin.cn/tv/home?pid=600002525", "https://www.yangshipin.cn/tv/home?pid=600002484",
-            "https://www.yangshipin.cn/tv/home?pid=600002490", "https://www.yangshipin.cn/tv/home?pid=600002503",
-            "https://www.yangshipin.cn/tv/home?pid=600002505", "https://www.yangshipin.cn/tv/home?pid=600002532",
-            "https://www.yangshipin.cn/tv/home?pid=600002493", "https://www.yangshipin.cn/tv/home?pid=600002513", };
-
-    private final String[] channelNames = { "1 CCTV-1 综合", "2 CCTV-2 财经", "3 CCTV-3 综艺", "4 CCTV-4 中文国际（亚）",
-            "5 CCTV-5 体育", "6 CCTV-6 电影", "7 CCTV-7 国防军事", "8 CCTV-8 电视剧", "9 CCTV-9 纪录", "10 CCTV-10 科教",
-            "11 CCTV-11 戏曲", "12 CCTV-12 社会与法", "13 CCTV-13 新闻", "14 CCTV-14 少儿", "15 CCTV-15 音乐", "16 CCTV-16 奥林匹克",
-            "17 CCTV-17 农业农村", "18 CCTV-5+ 体育赛事", "19 CCTV-4 中文国际（欧）", "20 CCTV-4 中文国际（美）", "21 北京卫视", "22 江苏卫视",
-            "23 东方卫视", "24 浙江卫视", "25 湖南卫视", "26 湖北卫视", "27 广东卫视", "28 广西卫视", "29 黑龙江卫视", "30 海南卫视", "31 重庆卫视",
-            "32 深圳卫视", "33 四川卫视", "34 河南卫视", "35 福建东南卫视", "36 贵州卫视", "37 江西卫视", "38 辽宁卫视", "39 安徽卫视", "40 河北卫视",
-            "41 山东卫视", };
-
-    // 央视各台在央视频的 pid（null = 无：CCTV-4 欧/美）；3/6/8 为 VIP 源，必要时可切回央视网
-    private final String[] yspCctvPids = {
-            "600001859", // CCTV-1
-            "600001800", // CCTV-2
-            "600001801", // CCTV-3
-            "600001814", // CCTV-4 亚
-            "600001818", // CCTV-5
-            "600108442", // CCTV-6
-            "600004092", // CCTV-7
-            "600001803", // CCTV-8
-            "600004078", // CCTV-9
-            "600001805", // CCTV-10
-            "600001806", // CCTV-11
-            "600001807", // CCTV-12
-            "600001811", // CCTV-13
-            "600001809", // CCTV-14
-            "600001815", // CCTV-15
-            "600098637", // CCTV-16
-            "600001810", // CCTV-17
-            "600001817", // CCTV-5+
-            null,        // CCTV-4 欧
-            null         // CCTV-4 美
-    };
 
     private int currentLiveIndex;
 
@@ -142,7 +81,9 @@ public class MainActivity extends AppCompatActivity {
 
     // 频道显示view（EPG 浮层）
     private LinearLayout epgOverlay;
+    private TextView overlayChannelNum;
     private TextView overlayChannelText;
+    private TextView overlaySourceBadge;
     private TextView overlayNowText;
     private ProgressBar overlayProgress;
     private TextView overlayRemainText;
@@ -164,10 +105,24 @@ public class MainActivity extends AppCompatActivity {
     private static final int EPG_DAY_COUNT = 8;
 
     // 在 MainActivity 中添加一个 Handler
-    private final Handler handler = new Handler();
+    private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideOverlayRunnable = () -> epgOverlay.setVisibility(View.GONE);
+    private final PlaybackWatchdog playbackWatchdog = new PlaybackWatchdog();
+    private static final long SILENT_WATCHDOG_INTERVAL_MS = 15_000L;
+    private final Runnable silentWatchdogRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (activityDestroyed || pausedInBackground) {
+                return;
+            }
+            if (nativeLivePlayer == null || !nativeLivePlayer.isActive()) {
+                PlaybackWatchdog.Action action = playbackWatchdog.onSilentCheck(SystemClock.elapsedRealtime());
+                applyWatchdogAction(action, "silent-watchdog");
+            }
+            handler.postDelayed(this, SILENT_WATCHDOG_INTERVAL_MS);
+        }
+    };
     private boolean switchPending = false;
-    private int webView0Index = -1;
     private int webView1Index = -1;
     private boolean activityDestroyed = false;
     private final Runnable pendingLoadRunnable = () -> {
@@ -201,49 +156,68 @@ public class MainActivity extends AppCompatActivity {
     private int accentColor = 0xFF5DA9E9; // 主题强调色（焦点/进度条等）
     private int activeCategory = 0; // 当前展开的一级类别：0 央视 / 1 地方
     private boolean videoMuted = false;
-    private Boolean enableDualWebView = true;
     private Boolean enableDirectChannelChange = false;
+    private boolean enableNativePlayer = true;
+    private NativeLivePlayer nativeLivePlayer;
+    private FrameLayout fullscreenContainer;
+    private View customFullscreenView;
+    private WebChromeClient.CustomViewCallback customViewCallback;
+    private final AtomicInteger loadGeneration = new AtomicInteger(0);
+    private final AtomicBoolean sniffedForGeneration = new AtomicBoolean(false);
+    private volatile boolean skipNativeForCurrentLoad = false;
+    private volatile String currentPageUrl = "";
+    private StreamSource activeFallbackSource;
+    private int nativeRefreshRetries = 0;
+    private boolean pausedInBackground = false;
+    private String webCoreLabel = "系统 WebView";
+    Runnable exitProcessAction = () -> System.exit(0);
+
+    static EpgRepository testEpgRepositoryOverride = null;
+    static NativeLivePlayer.PlayerFactory testPlayerFactoryOverride = null;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         setContentView(R.layout.activity_main);
 
         // 以 1080p 短边为基准计算缩放，字号用 px 而非 sp，避免高密度屏（4K/手机）字体过大
-        DisplayMetrics uiMetrics = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getMetrics(uiMetrics);
-        uiScale = Math.min(uiMetrics.widthPixels, uiMetrics.heightPixels) / 1080f;
+        DisplayMetrics uiMetrics = getResources().getDisplayMetrics();
+        uiScale = UiThemeHelper.computeUiScale(uiMetrics.widthPixels, uiMetrics.heightPixels);
 
         // 加载设置
-        // 获取 SharedPreferences
         SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
 
         // 读取字体大小
-        TEXT_SIZE = mapTextSizeOption(sharedPreferences.getString("text_size", "1"));
+        TEXT_SIZE = UiThemeHelper.mapTextSizeOption(sharedPreferences.getString("text_size", "1"));
         textScale = TEXT_SIZE / 22f;
 
         // 读取直接频道切换设置
         enableDirectChannelChange = sharedPreferences.getBoolean("direct_channel_change", true);
 
         // 读取主题色
-        accentColor = parseColor(sharedPreferences.getString("theme_color", "#FF5DA9E9"));
+        accentColor = UiThemeHelper.parseHexColor(
+                sharedPreferences.getString("theme_color", "#FF5DA9E9"),
+                UiThemeHelper.DEFAULT_ACCENT_COLOR);
 
-        // 读取双缓冲设置
-        enableDualWebView = sharedPreferences.getBoolean("dual_webview", false);
-
-        // 读取WebView设置（兼容旧版 sys_webview 开关）
-        X5Kernel.migrateLegacyPrefs(this);
-        boolean useX5Kernel = sharedPreferences.getBoolean(X5Kernel.PREF_USE_X5, false);
+        // 读取原生播放器加速设置（零 X5、单轻量系统 WebView）
+        enableNativePlayer = sharedPreferences.getBoolean("native_player", true);
 
         // 获取 AudioManager 实例
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
 
-        // 初始化 WebView
-        webView0 = findViewById(R.id.webView0);
+        // 初始化原生硬件播放器与全屏容器
+        FrameLayout nativePlayerContainer = findViewById(R.id.nativePlayerContainer);
+        SurfaceView nativeSurfaceView = findViewById(R.id.nativeSurfaceView);
+        fullscreenContainer = findViewById(R.id.fullscreenContainer);
+        nativeLivePlayer = testPlayerFactoryOverride != null
+                ? new NativeLivePlayer(this, nativePlayerContainer, nativeSurfaceView,
+                        createNativeCallback(), testPlayerFactoryOverride)
+                : new NativeLivePlayer(this, nativePlayerContainer, nativeSurfaceView,
+                        createNativeCallback());
+
+        // 仅保留单个轻量系统 WebView 用于 1 秒嗅探（捕获流后立即冻结释放 CPU）
         webView1 = findViewById(R.id.webView1);
-        // 页面出画后由 JS 事件回调通知，替代 Java 轮询
-        webView0.addJavascriptInterface(new VideoBridge(), "CctvBridge");
-        webView1.addJavascriptInterface(new VideoBridge(), "CctvBridge");
 
         // 初始化显示正在输入的数字的 TextView
         inputTextView = findViewById(R.id.inputTextView);
@@ -255,22 +229,21 @@ public class MainActivity extends AppCompatActivity {
 
         // 初始化 EPG 浮层
         epgOverlay = findViewById(R.id.epgOverlay);
+        overlayChannelNum = findViewById(R.id.overlayChannelNum);
         overlayChannelText = findViewById(R.id.overlayChannelText);
+        overlaySourceBadge = findViewById(R.id.overlaySourceBadge);
         overlayNowText = findViewById(R.id.overlayNowText);
         overlayProgress = findViewById(R.id.overlayProgress);
         overlayRemainText = findViewById(R.id.overlayRemainText);
         overlayNextText = findViewById(R.id.overlayNextText);
-        // 浮层加宽 + 左右内边距对齐圆角（各占位行固定，高度自然稳定）
-        epgOverlay.getLayoutParams().width = (int) (760 * uiScale);
-        int overlayPadV = (int) (24 * uiScale);
-        int cornerPx = (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, 50,
-                getResources().getDisplayMetrics());
-        int overlayPadH = cornerPx + (int) (8 * uiScale);
-        epgOverlay.setPadding(overlayPadH, overlayPadV, overlayPadH, overlayPadV);
+        // 10-foot Android TV 底部信息卡固定宽度，视觉稳重无跳动
+        epgOverlay.getLayoutParams().width = (int) (820 * uiScale);
+        setTvTextSize(overlayChannelNum, 18);
         setTvTextSize(overlayChannelText, 24);
+        setTvTextSize(overlaySourceBadge, 15);
         setTvTextSize(overlayNowText, 20);
-        setTvTextSize(overlayRemainText, 16);
-        setTvTextSize(overlayNextText, 18);
+        setTvTextSize(overlayRemainText, 15);
+        setTvTextSize(overlayNextText, 17);
         applyProgressTint();
         // 当前节目单行限宽，过长横向滚动；下一节目单行截断
         overlayNowText.setSingleLine(true);
@@ -278,13 +251,13 @@ public class MainActivity extends AppCompatActivity {
         overlayNowText.setMarqueeRepeatLimit(-1);
         overlayNowText.setHorizontallyScrolling(true);
         overlayNowText.setSelected(true);
-        overlayNowText.setMaxWidth((int) (660 * uiScale));
+        overlayNowText.setMaxWidth((int) (740 * uiScale));
         overlayNextText.setSingleLine(true);
         overlayNextText.setEllipsize(TextUtils.TruncateAt.END);
-        overlayNextText.setMaxWidth((int) (660 * uiScale));
+        overlayNextText.setMaxWidth((int) (740 * uiScale));
 
         // 初始化 EPG 数据层与抽屉右侧视图
-        epgRepo = new EpgRepository();
+        epgRepo = testEpgRepositoryOverride != null ? testEpgRepositoryOverride : new EpgRepository();
         EpgDateScroll = findViewById(R.id.EpgDateScroll);
         EpgDateList = findViewById(R.id.EpgDateList);
         EpgScheduleScroll = findViewById(R.id.EpgScheduleScroll);
@@ -315,8 +288,6 @@ public class MainActivity extends AppCompatActivity {
         CoreText = findViewById(R.id.CoreText);
         setTvTextSize(CoreText, 14);
 
-        LinearLayout DrawerLayout = findViewById(R.id.DrawerLayout);
-
         // 中央台频道列表
         String[] firstDrawer = {
                 "央视频道", "地方频道", "网页菜单", "设置"
@@ -330,476 +301,41 @@ public class MainActivity extends AppCompatActivity {
             // 创建 LayoutParams 并设置 margin
             LinearLayout.LayoutParams layoutParams = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            layoutParams.setMargins(4, 4, 4, 4);
+            layoutParams.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
             // 设置按钮属性
             button.setLayoutParams(layoutParams);
-            button.setPadding(16, 16, 16, 16);
-            button.setTextColor(getResources().getColor(android.R.color.white));
+            button.setPadding(dpToPx(18), dpToPx(14), dpToPx(18), dpToPx(14));
+            button.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
             button.setBackground(channelItemBackground());
             setTvTextSize(button, 22);
             DrawerLayout.addView(button);
         }
 
-        LinearLayout subMenuCCTV = findViewById(R.id.subMenuCCTV);
-        LinearLayout subMenuLocal = findViewById(R.id.subMenuLocal);
-
-        // 频道列与节目表列同宽；抽屉总宽由内容撑开（wrap_content），比半屏略宽
-        int channelColWidth = (int) (400 * uiScale);
+        // 频道列与节目表列同宽；抽屉总宽由内容撑开（wrap_content），符合 Android TV 多栏导视比例
+        int channelColWidth = (int) (420 * uiScale);
         findViewById(R.id.CCTVScroll).getLayoutParams().width = channelColWidth;
         findViewById(R.id.LocalScroll).getLayoutParams().width = channelColWidth;
-        findViewById(R.id.EpgScheduleScroll).getLayoutParams().width = channelColWidth;
+        EpgScheduleScroll.getLayoutParams().width = channelColWidth;
 
-        // 中央台频道列表
-        String[] cctvChannels = {
-                "CCTV-1 综合", "CCTV-2 财经", "CCTV-3 综艺", "CCTV-4 中文国际（亚）",
-                "CCTV-5 体育", "CCTV-6 电影", "CCTV-7 国防军事", "CCTV-8 电视剧",
-                "CCTV-9 纪录", "CCTV-10 科教", "CCTV-11 戏曲", "CCTV-12 社会与法",
-                "CCTV-13 新闻", "CCTV-14 少儿", "CCTV-15 音乐", "CCTV-16 奥林匹克",
-                "CCTV-17 农业农村", "CCTV-5+ 体育赛事", "CCTV-4 中文国际（欧）", "CCTV-4 中文国际（美）"
-        };
-
-        // 动态生成中央台频道项（名称+可滚动当前节目副标题）
-        for (String channel : cctvChannels) {
-            subMenuCCTV.addView(buildChannelItem(channel));
+        // 动态生成中央台与地方台频道项（来源统一由 ChannelCatalog 管理）
+        for (ChannelCatalog.Channel ch : ChannelCatalog.all()) {
+            if (!ch.local) {
+                SubMenuCCTV.addView(buildChannelItem(ch.index + 1, ch.displayName));
+            } else {
+                SubMenuLocal.addView(buildChannelItem(ch.index + 1, ch.displayName));
+            }
         }
 
-        // 地方台频道列表
-        String[] localChannels = {
-                "北京卫视", "江苏卫视", "东方卫视", "浙江卫视", "湖南卫视", "湖北卫视",
-                "广东卫视", "广西卫视", "黑龙江卫视", "海南卫视", "重庆卫视", "深圳卫视",
-                "四川卫视", "河南卫视", "福建东南卫视", "贵州卫视", "江西卫视", "辽宁卫视",
-                "安徽卫视", "河北卫视", "山东卫视"
-        };
-
-        // 动态生成地方台频道项（名称+可滚动当前节目副标题）
-        for (String channel : localChannels) {
-            subMenuLocal.addView(buildChannelItem(channel));
-        }
-
-        // https://developer.android.com/reference/android/webkit/WebView.html#getCurrentWebViewPackage()
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) { // Android 8.0+
+        // 读取系统 WebView 版本（完全移除 X5 内核）
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PackageInfo pkgInfo = WebView.getCurrentWebViewPackage();
             if (pkgInfo != null) {
-                CoreText.setText("系统 WebView " + pkgInfo.versionName);
+                webCoreLabel = "系统 WebView " + pkgInfo.versionName;
             }
         }
+        CoreText.setText(enableNativePlayer ? "原生 ExoPlayer（硬件直出）" : webCoreLabel);
 
-        // X5内核代码：内核在设置页下载/安装，启动时只检测，不可用则直接回退系统内核
-        if (useX5Kernel) {
-            QbSdk.unForceSysWebView();
-            requestPermission();
-
-            Log.d("versionX5",String.valueOf(QbSdk.getTbsVersion(getApplicationContext())));
-            canLoadX5 = QbSdk.canLoadX5(getApplicationContext());
-            Log.d("canLoadX5", String.valueOf(canLoadX5));
-            if (canLoadX5) {
-                CoreText.setText("腾讯 X5 内核");
-            } else {
-                QbSdk.forceSysWebView();
-                sharedPreferences.edit()
-                        .putBoolean(X5Kernel.PREF_USE_X5, false)
-                        .putBoolean(X5Kernel.PREF_INSTALLED, false).apply();
-                CoreText.setText("系统 WebView（X5 不可用）");
-                Toast.makeText(this, "X5 内核不可用，已回退系统内核", Toast.LENGTH_LONG).show();
-            }
-        }
-        else{
-            QbSdk.forceSysWebView();
-        }
-
-        HashMap<String, Object> map = new HashMap<>(2);
-        map.put(TbsCoreSettings.TBS_SETTINGS_USE_SPEEDY_CLASSLOADER, true);
-        map.put(TbsCoreSettings.TBS_SETTINGS_USE_DEXLOADER_SERVICE, true);
-        QbSdk.initTbsSettings(map);
-
-        // 配置 WebView 设置
-        WebSettings webSettings = webView0.getSettings();
-        webSettings.setJavaScriptEnabled(true);
-        webSettings.setDomStorageEnabled(true);
-        webSettings.setDatabaseEnabled(true);
-        webSettings.setLoadsImagesAutomatically(false);
-        webSettings.setBlockNetworkImage(true);
-        webSettings.setMediaPlaybackRequiresUserGesture(false);
-        webSettings.setUserAgent(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36");
-
-        // 启用缓存
-        webSettings.setCacheMode(WebSettings.LOAD_DEFAULT);
-
-        // 启用 JavaScript 自动点击功能
-        webSettings.setJavaScriptCanOpenWindowsAutomatically(true);
-
-        // 配置 WebView 设置
-        WebSettings webSettings1 = webView1.getSettings();
-        webSettings1.setJavaScriptEnabled(true);
-        webSettings1.setDomStorageEnabled(true);
-        webSettings1.setDatabaseEnabled(true);
-        webSettings1.setLoadsImagesAutomatically(false);
-        webSettings1.setBlockNetworkImage(true);
-        webSettings1.setMediaPlaybackRequiresUserGesture(false);
-        webSettings1.setUserAgent(
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36");
-
-        // 启用缓存
-        webSettings1.setCacheMode(WebSettings.LOAD_DEFAULT);
-
-        // 启用 JavaScript 自动点击功能
-        webSettings1.setJavaScriptCanOpenWindowsAutomatically(true);
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
-            // X5内核代码
-            webSettings.setMixedContentMode(com.tencent.smtt.sdk.WebSettings.LOAD_NORMAL);
-            webSettings1.setMixedContentMode(com.tencent.smtt.sdk.WebSettings.LOAD_NORMAL);
-            // 系统WebView内核代码
-            // webView.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
-        }
-
-        // 设置 WebViewClient 和 WebChromeClient
-        webView0.setWebViewClient(new WebViewClient() {
-            // X5内核代码
-            @Override
-            public void onReceivedSslError(com.tencent.smtt.sdk.WebView webView,
-                    com.tencent.smtt.export.external.interfaces.SslErrorHandler handler,
-                    com.tencent.smtt.export.external.interfaces.SslError error) {
-                handler.proceed(); // 忽略 SSL 错误
-            }
-
-            // 系统Webview内核代码
-            // @Override
-            // public void onReceivedSslError(WebView view, SslErrorHandler handler,
-            // SslError error) {
-            // handler.proceed(); // 忽略 SSL 错误
-            // }
-
-            @Override
-            public com.tencent.smtt.export.external.interfaces.WebResourceResponse shouldInterceptRequest(
-                    WebView view, String url) {
-                if (url != null && url.contains("mediadata.xuexi.cn") && !url.contains("rcfg")) {
-                    return new com.tencent.smtt.export.external.interfaces.WebResourceResponse(
-                            "text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-                }
-                return super.shouldInterceptRequest(view, url);
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                // 页面加载时执行 JavaScript 脚本
-                view.evaluateJavascript(
-                        """
-                                // 事件驱动清理广告/干扰节点，避免持续轮询（issue #140）
-                                if (location.hostname.indexOf('cctv.com') >= 0 && !window.__fastLoadingActive) {
-                                    window.__fastLoadingActive = true;
-                                    var scriptKeywords = ['login', 'index', 'daohang', 'grey', 'jquery'];
-                                    var classNames = ['newmap', 'newtopbz', 'newtopbzTV', 'column_wrapper'];
-                                    function cleanScripts(root) {
-                                        var list = root.tagName === 'SCRIPT' ? [root] : (root.querySelectorAll ? root.querySelectorAll('script') : []);
-                                        for (var i = 0; i < list.length; i++) {
-                                            var s = list[i];
-                                            try {
-                                                if (s.src && scriptKeywords.some(function (k) { return s.src.indexOf(k) >= 0; })) {
-                                                    s.src = '';
-                                                }
-                                            } catch (e) {}
-                                        }
-                                    }
-                                    function cleanDivs(root) {
-                                        var divs = [];
-                                        if (root.tagName === 'DIV') divs.push(root);
-                                        if (root.querySelectorAll) {
-                                            for (var c = 0; c < classNames.length; c++) {
-                                                var found = root.querySelectorAll('.' + classNames[c]);
-                                                for (var j = 0; j < found.length; j++) divs.push(found[j]);
-                                            }
-                                        }
-                                        for (var d = 0; d < divs.length; d++) {
-                                            try { divs[d].innerHTML = ''; } catch (e) {}
-                                        }
-                                    }
-                                    cleanScripts(document);
-                                    cleanDivs(document);
-                                    var mo = new MutationObserver(function (muts) {
-                                        for (var m = 0; m < muts.length; m++) {
-                                            var added = muts[m].addedNodes || [];
-                                            for (var n = 0; n < added.length; n++) {
-                                                var node = added[n];
-                                                if (node && node.nodeType === 1) {
-                                                    cleanScripts(node);
-                                                    cleanDivs(node);
-                                                }
-                                            }
-                                        }
-                                        if (document.querySelector('#player_pagefullscreen_yes_player') || document.querySelector('.videoFull')) {
-                                            try { mo.disconnect(); } catch (e) {}
-                                            window.__fastLoadingActive = false;
-                                        }
-                                    });
-                                    try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-                                    setTimeout(function () {
-                                        try { mo.disconnect(); } catch (e) {}
-                                        window.__fastLoadingActive = false;
-                                    }, 10000);
-                                }
-
-                                """,
-                        value -> {
-                        });
-                super.onPageStarted(view, url, favicon);
-            }
-
-            // 设置 WebViewClient，监听页面加载完成事件
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (Objects.equals(url, "about:blank")) {
-                    return;
-                }
-                final int fin = (view == webView0) ? webView0Index : webView1Index;
-                view.evaluateJavascript("window.__fin=" + fin + ";", null);
-                view.evaluateJavascript(
-                        """
-                                (function () {
-                                    var signaled = false;
-                                    function signal() {
-                                        if (signaled) return;
-                                        signaled = true;
-                                        try { if (window.CctvBridge) window.CctvBridge.onVideoReady(String(window.__fin)); } catch (e) {}
-                                    }
-                                    function enforce(v) {
-                                        try { v.muted = false; v.volume = 1; } catch (e) {}
-                                    }
-                                    function isReady(v) {
-                                        return v && v.readyState >= 2 && !v.paused && v.currentTime > 0;
-                                    }
-                                    function attach(v) {
-                                        if (!v || v.__cctvHooked) return;
-                                        v.__cctvHooked = true;
-                                        ['loadeddata', 'play', 'playing', 'timeupdate'].forEach(function (ev) {
-                                            v.addEventListener(ev, function () {
-                                                enforce(v);
-                                                if (isReady(v)) signal();
-                                            });
-                                        });
-                                    }
-                                    function scan() {
-                                        var vs = document.querySelectorAll('video');
-                                        for (var i = 0; i < vs.length; i++) {
-                                            attach(vs[i]);
-                                            enforce(vs[i]);
-                                            if (isReady(vs[i])) { signal(); return; }
-                                        }
-                                    }
-                                    scan();
-                                    var fsStart = Date.now();
-                                    (function autoFullscreen() {
-                                        var b = document.querySelector('#player_pagefullscreen_yes_player') || document.querySelector('.videoFull');
-                                        if (b) {
-                                            try { b.click(); } catch (e) {}
-                                            scan();
-                                            return;
-                                        }
-                                        if (Date.now() - fsStart < 10000) setTimeout(autoFullscreen, 100);
-                                    })();
-                                    var mo = new MutationObserver(function () { scan(); });
-                                    try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-                                    var start = Date.now();
-                                    (function tick() {
-                                        scan();
-                                        if (signaled || Date.now() - start > 10000) {
-                                            try { mo.disconnect(); } catch (e) {}
-                                            if (!signaled) signal();
-                                            return;
-                                        }
-                                        setTimeout(tick, 500);
-                                    })();
-                                })();
-                                """,
-                        value -> {
-                        });
-            }
-        });
-
-        webView1.setWebViewClient(new WebViewClient() {
-            // X5内核代码
-            @Override
-            public void onReceivedSslError(com.tencent.smtt.sdk.WebView webView,
-                    com.tencent.smtt.export.external.interfaces.SslErrorHandler handler,
-                    com.tencent.smtt.export.external.interfaces.SslError error) {
-                handler.proceed(); // 忽略 SSL 错误
-            }
-
-            // 系统Webview内核代码
-            // @Override
-            // public void onReceivedSslError(WebView view, SslErrorHandler handler,
-            // SslError error) {
-            // handler.proceed(); // 忽略 SSL 错误
-            // }
-
-            @Override
-            public com.tencent.smtt.export.external.interfaces.WebResourceResponse shouldInterceptRequest(
-                    WebView view, String url) {
-                if (url != null && url.contains("mediadata.xuexi.cn") && !url.contains("rcfg")) {
-                    return new com.tencent.smtt.export.external.interfaces.WebResourceResponse(
-                            "text/plain", "utf-8", new ByteArrayInputStream(new byte[0]));
-                }
-                return super.shouldInterceptRequest(view, url);
-            }
-
-            @Override
-            public void onPageStarted(WebView view, String url, Bitmap favicon) {
-                // 页面加载时执行 JavaScript 脚本
-                view.evaluateJavascript(
-                        """
-                                // 事件驱动清理广告/干扰节点，避免持续轮询（issue #140）
-                                if (location.hostname.indexOf('cctv.com') >= 0 && !window.__fastLoadingActive) {
-                                    window.__fastLoadingActive = true;
-                                    var scriptKeywords = ['login', 'index', 'daohang', 'grey', 'jquery'];
-                                    var classNames = ['newmap', 'newtopbz', 'newtopbzTV', 'column_wrapper'];
-                                    function cleanScripts(root) {
-                                        var list = root.tagName === 'SCRIPT' ? [root] : (root.querySelectorAll ? root.querySelectorAll('script') : []);
-                                        for (var i = 0; i < list.length; i++) {
-                                            var s = list[i];
-                                            try {
-                                                if (s.src && scriptKeywords.some(function (k) { return s.src.indexOf(k) >= 0; })) {
-                                                    s.src = '';
-                                                }
-                                            } catch (e) {}
-                                        }
-                                    }
-                                    function cleanDivs(root) {
-                                        var divs = [];
-                                        if (root.tagName === 'DIV') divs.push(root);
-                                        if (root.querySelectorAll) {
-                                            for (var c = 0; c < classNames.length; c++) {
-                                                var found = root.querySelectorAll('.' + classNames[c]);
-                                                for (var j = 0; j < found.length; j++) divs.push(found[j]);
-                                            }
-                                        }
-                                        for (var d = 0; d < divs.length; d++) {
-                                            try { divs[d].innerHTML = ''; } catch (e) {}
-                                        }
-                                    }
-                                    cleanScripts(document);
-                                    cleanDivs(document);
-                                    var mo = new MutationObserver(function (muts) {
-                                        for (var m = 0; m < muts.length; m++) {
-                                            var added = muts[m].addedNodes || [];
-                                            for (var n = 0; n < added.length; n++) {
-                                                var node = added[n];
-                                                if (node && node.nodeType === 1) {
-                                                    cleanScripts(node);
-                                                    cleanDivs(node);
-                                                }
-                                            }
-                                        }
-                                        if (document.querySelector('#player_pagefullscreen_yes_player') || document.querySelector('.videoFull')) {
-                                            try { mo.disconnect(); } catch (e) {}
-                                            window.__fastLoadingActive = false;
-                                        }
-                                    });
-                                    try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-                                    setTimeout(function () {
-                                        try { mo.disconnect(); } catch (e) {}
-                                        window.__fastLoadingActive = false;
-                                    }, 10000);
-                                }
-
-                                """,
-                        value -> {
-                        });
-                super.onPageStarted(view, url, favicon);
-            }
-
-            // 设置 WebViewClient，监听页面加载完成事件
-            @Override
-            public void onPageFinished(WebView view, String url) {
-                if (Objects.equals(url, "about:blank")) {
-                    return;
-                }
-                final int fin = (view == webView0) ? webView0Index : webView1Index;
-                view.evaluateJavascript("window.__fin=" + fin + ";", null);
-                view.evaluateJavascript(
-                        """
-                                (function () {
-                                    var signaled = false;
-                                    function signal() {
-                                        if (signaled) return;
-                                        signaled = true;
-                                        try { if (window.CctvBridge) window.CctvBridge.onVideoReady(String(window.__fin)); } catch (e) {}
-                                    }
-                                    function enforce(v) {
-                                        try { v.muted = false; v.volume = 1; } catch (e) {}
-                                    }
-                                    function isReady(v) {
-                                        return v && v.readyState >= 2 && !v.paused && v.currentTime > 0;
-                                    }
-                                    function attach(v) {
-                                        if (!v || v.__cctvHooked) return;
-                                        v.__cctvHooked = true;
-                                        ['loadeddata', 'play', 'playing', 'timeupdate'].forEach(function (ev) {
-                                            v.addEventListener(ev, function () {
-                                                enforce(v);
-                                                if (isReady(v)) signal();
-                                            });
-                                        });
-                                    }
-                                    function scan() {
-                                        var vs = document.querySelectorAll('video');
-                                        for (var i = 0; i < vs.length; i++) {
-                                            attach(vs[i]);
-                                            enforce(vs[i]);
-                                            if (isReady(vs[i])) { signal(); return; }
-                                        }
-                                    }
-                                    scan();
-                                    var fsStart = Date.now();
-                                    (function autoFullscreen() {
-                                        var b = document.querySelector('#player_pagefullscreen_yes_player') || document.querySelector('.videoFull');
-                                        if (b) {
-                                            try { b.click(); } catch (e) {}
-                                            scan();
-                                            return;
-                                        }
-                                        if (Date.now() - fsStart < 10000) setTimeout(autoFullscreen, 100);
-                                    })();
-                                    var mo = new MutationObserver(function () { scan(); });
-                                    try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-                                    var start = Date.now();
-                                    (function tick() {
-                                        scan();
-                                        if (signaled || Date.now() - start > 10000) {
-                                            try { mo.disconnect(); } catch (e) {}
-                                            if (!signaled) signal();
-                                            return;
-                                        }
-                                        setTimeout(tick, 500);
-                                    })();
-                                })();
-                                """,
-                        value -> {
-                        });
-            }
-        });
-
-        // 禁用缩放
-        webSettings.setSupportZoom(false);
-        webSettings.setBuiltInZoomControls(false);
-        webSettings.setDisplayZoomControls(false);
-        webSettings1.setSupportZoom(false);
-        webSettings1.setBuiltInZoomControls(false);
-        webSettings1.setDisplayZoomControls(false);
-
-        // 在 Android TV 上，需要禁用焦点自动导航
-        webView0.setFocusable(false);
-        webView1.setFocusable(false);
-
-        // 设置 WebView 客户端
-        webView0.setWebChromeClient(new WebChromeClient());
-        webView1.setWebChromeClient(new WebChromeClient());
-
-        // 按照设置关闭双缓冲
-        if (!enableDualWebView) {
-            webView0.destroy();
-            webView0 = null;
-        }
+        configureWebView(webView1);
 
         // 仅 debug 构建开启 WebView 远程调试
         enableWebViewDebuggingIfDebuggable();
@@ -807,21 +343,257 @@ public class MainActivity extends AppCompatActivity {
         // 监听设置变化，实时生效（无需重启）
         prefListener = (prefs, key) -> {
             if ("text_size".equals(key)) {
-                TEXT_SIZE = mapTextSizeOption(prefs.getString("text_size", "1"));
+                TEXT_SIZE = UiThemeHelper.mapTextSizeOption(prefs.getString("text_size", "1"));
                 textScale = TEXT_SIZE / 22f;
                 applyTextSizes();
             } else if ("direct_channel_change".equals(key)) {
                 enableDirectChannelChange = prefs.getBoolean(key, true);
             } else if ("theme_color".equals(key)) {
-                accentColor = parseColor(prefs.getString("theme_color", "#FF5DA9E9"));
+                accentColor = UiThemeHelper.parseHexColor(
+                        prefs.getString("theme_color", "#FF5DA9E9"),
+                        UiThemeHelper.DEFAULT_ACCENT_COLOR);
                 applyThemeColor();
+            } else if ("native_player".equals(key)) {
+                enableNativePlayer = prefs.getBoolean(key, true);
+                loadLiveUrl();
             }
         };
         sharedPreferences.registerOnSharedPreferenceChangeListener(prefListener);
 
-        // 加载上次保存的位置
+        // 加载上次保存的位置并启动流健康看门狗
         loadLastLiveIndex();
+        handler.postDelayed(silentWatchdogRunnable, SILENT_WATCHDOG_INTERVAL_MS);
 
+    }
+
+    NativeLivePlayer.Callback createNativeCallback() {
+        return new NativeLivePlayer.Callback() {
+            @Override
+            public void onFirstFrameRendered(int generation) {
+                if (activityDestroyed || switchPending || generation != loadGeneration.get()) {
+                    return;
+                }
+                nativeRefreshRetries = 0;
+                loadingOverlay.setVisibility(View.GONE);
+                if (webView1 != null) {
+                    webView1.setVisibility(View.GONE);
+                }
+                isChanging = false;
+                showEpgOverlay(currentLiveIndex);
+            }
+
+            @Override
+            public void onPlaybackFailed(int generation, boolean hadFirstFrame, String reason) {
+                if (activityDestroyed || switchPending || generation != loadGeneration.get()) {
+                    return;
+                }
+                if (hadFirstFrame && nativeRefreshRetries < 2) {
+                    nativeRefreshRetries++;
+                    Log.i(TAG, "Re-sniffing stream attempt " + nativeRefreshRetries + ": " + reason);
+                    loadLiveUrlInternal(false);
+                } else {
+                    Log.w(TAG, "Falling back to WebView for ch=" + currentLiveIndex + ": " + reason);
+                    loadLiveUrlInternal(true);
+                }
+            }
+        };
+    }
+
+    private void configureWebView(WebView view) {
+        view.addJavascriptInterface(new VideoBridge(), "CctvBridge");
+
+        WebSettings settings = view.getSettings();
+        settings.setJavaScriptEnabled(true);
+        settings.setDomStorageEnabled(true);
+        settings.setDatabaseEnabled(true);
+        settings.setLoadsImagesAutomatically(false);
+        settings.setBlockNetworkImage(true);
+        settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setUserAgentString(StreamSniffer.DESKTOP_UA);
+        settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setSupportZoom(false);
+        settings.setBuiltInZoomControls(false);
+        settings.setDisplayZoomControls(false);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
+        view.setFocusable(false);
+
+        view.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onReceivedSslError(WebView webView, SslErrorHandler handler, SslError error) {
+                handler.proceed();
+            }
+
+            @Override
+            public WebResourceResponse shouldInterceptRequest(WebView wv, WebResourceRequest request) {
+                if (request != null && request.getUrl() != null) {
+                    WebResourceResponse res = interceptRequest(wv, request.getUrl().toString(), request);
+                    if (res != null) {
+                        return res;
+                    }
+                }
+                return null;
+            }
+
+            @Override
+            public void onReceivedHttpError(WebView wv, WebResourceRequest request, WebResourceResponse errorResponse) {
+                super.onReceivedHttpError(wv, request, errorResponse);
+                if (request == null || request.getUrl() == null || errorResponse == null) {
+                    return;
+                }
+                int code = errorResponse.getStatusCode();
+                String reqUrl = request.getUrl().toString();
+                PlaybackWatchdog.Action action =
+                        playbackWatchdog.onHttpError(code, reqUrl, SystemClock.elapsedRealtime());
+                if (action == PlaybackWatchdog.Action.RELOAD_STREAM) {
+                    handler.post(() -> applyWatchdogAction(action, "http-" + code));
+                }
+            }
+
+            @Override
+            public void onReceivedError(WebView wv, WebResourceRequest request, WebResourceError error) {
+                super.onReceivedError(wv, request, error);
+                if (request != null && request.isForMainFrame()) {
+                    PlaybackWatchdog.Action action =
+                            playbackWatchdog.onExplicitStall(SystemClock.elapsedRealtime());
+                    handler.post(() -> applyWatchdogAction(action, "main-frame-error"));
+                }
+            }
+
+            @Override
+            public void onPageStarted(WebView wv, String url, Bitmap favicon) {
+                if (!Objects.equals(url, "about:blank")) {
+                    wv.evaluateJavascript(PageScripts.PAGE_CLEANUP_JS, value -> { });
+                }
+                super.onPageStarted(wv, url, favicon);
+            }
+
+            @Override
+            public void onPageFinished(WebView wv, String url) {
+                if (Objects.equals(url, "about:blank")) {
+                    return;
+                }
+                if (enableNativePlayer && !skipNativeForCurrentLoad && sniffedForGeneration.get()) {
+                    return;
+                }
+                final int fin = webView1Index;
+                wv.evaluateJavascript(PageScripts.finAssignment(fin), null);
+                wv.evaluateJavascript(PageScripts.VIDEO_READY_JS, value -> { });
+            }
+        });
+
+        view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onShowCustomView(View customView, CustomViewCallback cb) {
+                if (customFullscreenView != null) {
+                    cb.onCustomViewHidden();
+                    return;
+                }
+                customFullscreenView = customView;
+                customViewCallback = cb;
+                if (fullscreenContainer != null) {
+                    fullscreenContainer.removeAllViews();
+                    fullscreenContainer.addView(customView, new FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                    fullscreenContainer.setVisibility(View.VISIBLE);
+                }
+            }
+
+            @Override
+            public void onHideCustomView() {
+                clearCustomFullscreenView();
+            }
+        });
+    }
+
+    private void clearCustomFullscreenView() {
+        if (customFullscreenView != null) {
+            if (fullscreenContainer != null) {
+                fullscreenContainer.removeAllViews();
+                fullscreenContainer.setVisibility(View.GONE);
+            }
+            customFullscreenView = null;
+        }
+        if (customViewCallback != null) {
+            try {
+                customViewCallback.onCustomViewHidden();
+            } catch (Exception ignored) {
+            }
+            customViewCallback = null;
+        }
+    }
+
+    WebResourceResponse interceptRequest(WebView view, String url, WebResourceRequest request) {
+        if (url == null) {
+            return null;
+        }
+        if (StreamSniffer.shouldBlock(url)) {
+            return StreamSniffer.blockedResponseFor(url, request);
+        }
+        if (enableNativePlayer && !skipNativeForCurrentLoad) {
+            if (sniffedForGeneration.get() && StreamSniffer.isMediaSegment(url)) {
+                return StreamSniffer.emptyResponse("video/mp2t");
+            }
+            if (StreamSniffer.isNativePlayableHls(url)) {
+                final int gen = loadGeneration.get();
+                if (sniffedForGeneration.compareAndSet(false, true)) {
+                    String cookie = null;
+                    try {
+                        cookie = CookieManager.getInstance().getCookie(url);
+                    } catch (Exception ignored) {
+                    }
+                    final Map<String, String> headers = StreamSniffer.buildHeaders(request, currentPageUrl, cookie);
+                    Log.i(TAG, "Sniffed clear HLS gen=" + gen + " url=" + url);
+                    handler.post(() -> startNativeFromSniff(view, url, headers, gen));
+                    return StreamSniffer.emptyResponse("application/vnd.apple.mpegurl");
+                }
+            }
+        }
+        return null;
+    }
+
+    private void freezeSnifferWebView(WebView wv) {
+        if (wv == null) {
+            return;
+        }
+        try {
+            wv.stopLoading();
+            wv.loadUrl("about:blank");
+            wv.clearHistory();
+            if (!webViewPaused) {
+                wv.onPause();
+                wv.pauseTimers();
+                webViewPaused = true;
+            }
+            wv.setVisibility(View.GONE);
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void resumeSnifferWebView(WebView wv) {
+        if (wv == null) {
+            return;
+        }
+        try {
+            if (webViewPaused) {
+                wv.resumeTimers();
+                wv.onResume();
+                webViewPaused = false;
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void startNativeFromSniff(WebView snifferView, String m3u8Url, Map<String, String> headers, int gen) {
+        if (activityDestroyed || switchPending || gen != loadGeneration.get()) {
+            return;
+        }
+        // 立刻停掉、清空并冻结嗅探 WebView（onPause + pauseTimers），将 Chromium CPU 压到 ~0%
+        freezeSnifferWebView(snifferView);
+        if (CoreText != null) {
+            CoreText.setText("原生 ExoPlayer（硬件直出）");
+        }
+        nativeLivePlayer.play(m3u8Url, headers, gen);
     }
 
     @Override
@@ -862,66 +634,56 @@ public class MainActivity extends AppCompatActivity {
                     // 中间键,执行按钮操作
                     switch (menuOverlaySelectedIndex) {
                         case 1:
-                            // 刷新页面
-                            getCurrentWebview().reload();
+                            // 刷新页面 / 重新嗅探流
+                            if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
+                                loadLiveUrl();
+                            } else {
+                                getCurrentWebview().reload();
+                            }
                             showMenuOverlay();
                             break;
                         case 2:
-                            // 播放
-                            if (!usesYsp(currentLiveIndex)) {
-                                simulateTouch(getCurrentWebview(), 0.5f, 0.5f);
+                            // 播放 / 暂停（央视频与央视网统一通过 StreamSource 接口执行）
+                            if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
+                                boolean playing = nativeLivePlayer.togglePlayPause();
+                                playbackWatchdog.setUserPaused(!playing, SystemClock.elapsedRealtime());
+                                Toast.makeText(this, playing ? "继续播放" : "已暂停", Toast.LENGTH_SHORT).show();
                             } else {
-                                String scriptPause = """
-                                        try{
-                                        document.querySelector('.play.play2').click();
-                                        } catch(e) {
-                                        document.querySelector('.play.play1').click();
-                                        }
-                                        """;
-                                getCurrentWebview().evaluateJavascript(scriptPause, null);
+                                boolean nextPaused = !playbackWatchdog.isUserPaused();
+                                playbackWatchdog.setUserPaused(nextPaused, SystemClock.elapsedRealtime());
+                                getCurrentWebview().evaluateJavascript(
+                                        activeSource(currentLiveIndex).togglePlayJs(), null);
                             }
                             showMenuOverlay();
                             break;
                         case 3:
-                            // 切换全屏
-                            String script1 = """
-                                    console.log('点击全屏按钮');
-                                    document.querySelector('#player_pagefullscreen_yes_player').click();
-                                    """;
-
-                            String script2 = """
-                                    console.log('点击全屏按钮');
-                                    if(document.querySelector('.videoFull').id == ''){
-                                        document.querySelector('.videoFull').click();
-                                    }else{
-                                        document.querySelector('.videoFull_ac').click();
-                                    }
-                                    """;
-
-                            if (!usesYsp(currentLiveIndex)) {
-                                getCurrentWebview().evaluateJavascript(script1, null);
-                            } else {
-                                new Handler().postDelayed(() -> {
-                                    if (activityDestroyed) {
-                                        return;
-                                    }
-                                    getCurrentWebview().evaluateJavascript(script2, null);
-                                }, 500);
+                            // 切换全屏 / 原生画面比例（央视频与央视网统一通过 StreamSource 接口执行）
+                            if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
+                                Toast.makeText(this, nativeLivePlayer.cycleScaleMode(), Toast.LENGTH_SHORT).show();
+                                showMenuOverlay();
+                                break;
                             }
+                            final String fsJs = activeSource(currentLiveIndex).fullscreenJs();
+                            handler.postDelayed(() -> {
+                                if (!activityDestroyed && getCurrentWebview() != null) {
+                                    getCurrentWebview().evaluateJavascript(fsJs, null);
+                                }
+                            }, 200);
                             break;
                         case 0:
-                            // 切换播放源（央视网 / 央视频），按台记忆
-                            if (hasBothSources(currentLiveIndex)) {
-                                toggleCurrentSource();
+                            // 切换播放源（央视频 / 央视网），按台记忆
+                            toggleCurrentSource();
+                            if (StreamSource.alternateFor(ChannelCatalog.get(currentLiveIndex),
+                                    activeSource(currentLiveIndex)) != null) {
                                 showMenuOverlay();
-                            } else {
-                                Toast.makeText(this, "当前频道仅一个源", Toast.LENGTH_SHORT).show();
                             }
                             break;
                         case 4:
                             // 静音切换
                             toggleMute();
                             showMenuOverlay();
+                            break;
+                        default:
                             break;
                     }
                     return true;
@@ -998,6 +760,8 @@ public class MainActivity extends AppCompatActivity {
                             // 设置：直接进入设置界面
                             showChannelList();
                             startActivity(new Intent(this, SettingsActivity.class));
+                            break;
+                        default:
                             break;
                     }
                     return true;
@@ -1160,7 +924,7 @@ public class MainActivity extends AppCompatActivity {
                 digitBuffer.append(numericKey);
 
                 // 使用 Handler 来在超时后处理输入的数字
-                new Handler().postDelayed(() -> handleNumericInput(), DIGIT_TIMEOUT);
+                handler.postDelayed(() -> handleNumericInput(), DIGIT_TIMEOUT);
 
                 // 更新显示正在输入的数字的 TextView
                 updateInputTextView();
@@ -1184,15 +948,15 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 }
                 if (doubleBackToExitPressedOnce) {
-                    super.onBackPressed();
-                    System.exit(0);
+                    finish();
+                    exitProcessAction.run();
                     return true;
                 }
 
                 this.doubleBackToExitPressedOnce = true;
                 Toast.makeText(this, "再按一次返回键退出应用", Toast.LENGTH_SHORT).show();
 
-                new Handler().postDelayed(() -> doubleBackToExitPressedOnce = false, 2000);
+                handler.postDelayed(() -> doubleBackToExitPressedOnce = false, 2000);
                 // 如果两秒内再次按返回键，则退出应用
             }
         }
@@ -1216,42 +980,7 @@ public class MainActivity extends AppCompatActivity {
 
     // 频道选择列表
     private void showChannelList() {
-        // 显示频道抽屉
-        if (!isDrawerOverlayVisible) {
-            DrawerLayoutDetailed.setVisibility(View.VISIBLE);
-            DrawerLayout.setVisibility(View.VISIBLE);
-            isDrawerOverlayVisible = true;
-            if (currentLiveIndex < 20) {
-                SubMenuCCTV.setVisibility(View.VISIBLE);
-                findViewById(R.id.CCTVScroll).setVisibility(View.VISIBLE);
-                SubMenuCCTV.getChildAt(currentLiveIndex).requestFocus();
-                SubMenuCCTVSelectedIndex = currentLiveIndex;
-                DrawerLayoutSelectedIndex = 0;
-            } else {
-                SubMenuLocal.setVisibility(View.VISIBLE);
-                findViewById(R.id.LocalScroll).setVisibility(View.VISIBLE);
-                SubMenuLocal.getChildAt(currentLiveIndex - 20).requestFocus();
-                SubMenuLocalSelectedIndex = currentLiveIndex - 20;
-                DrawerLayoutSelectedIndex = 1;
-            }
-            buildDateColumn();
-            activeCategory = DrawerLayoutSelectedIndex == 0 ? 0 : 1;
-            refreshTopSelection();
-            refreshChannelSelection();
-            setEpgColumnsVisible(true);
-            int highlighted = DrawerLayoutSelectedIndex == 0 ? SubMenuCCTVSelectedIndex : SubMenuLocalSelectedIndex + 20;
-            populateEpg(highlighted);
-            fetchSubtitles();
-        } else {
-            DrawerLayout.setVisibility(View.GONE);
-            SubMenuCCTV.setVisibility(View.GONE);
-            SubMenuLocal.setVisibility(View.GONE);
-            findViewById(R.id.LocalScroll).setVisibility(View.GONE);
-            findViewById(R.id.CCTVScroll).setVisibility(View.GONE);
-            DrawerLayoutDetailed.setVisibility(View.GONE);
-            setEpgColumnsVisible(false);
-            isDrawerOverlayVisible = false;
-        }
+        showChannelListDPAD(currentLiveIndex);
     }
 
     private void showChannelListDPAD(int selectIndex) {
@@ -1293,30 +1022,30 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    // 频道项：名称一行 + 当前节目副标题一行（过长横向滚动）
-    private LinearLayout buildChannelItem(String name) {
+    // 频道项：编号+名称一行 + 当前节目副标题一行（过长横向滚动）
+    private LinearLayout buildChannelItem(int number, String name) {
         LinearLayout item = new LinearLayout(this);
         item.setOrientation(LinearLayout.VERTICAL);
         item.setTag(name);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(4, 4, 4, 4);
+        lp.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
         item.setLayoutParams(lp);
-        item.setPadding(16, 12, 16, 12);
+        item.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
         item.setBackground(channelItemBackground());
         item.setFocusable(true);
 
         TextView nameView = new TextView(this);
-        nameView.setText(name);
-        nameView.setTextColor(getResources().getColor(android.R.color.white));
+        nameView.setText(String.format(Locale.US, "%02d  %s", number, name));
+        nameView.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
         nameView.setSingleLine(true);
         nameView.setEllipsize(TextUtils.TruncateAt.END);
         setTvTextSize(nameView, 22);
         item.addView(nameView);
 
         TextView subView = new TextView(this);
-        subView.setTextColor(getResources().getColor(android.R.color.white));
-        setTvTextSize(subView, 18);
+        subView.setTextColor(ContextCompat.getColor(this, R.color.tv_text_secondary));
+        setTvTextSize(subView, 17);
         subView.setSingleLine(true);
         subView.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         subView.setMarqueeRepeatLimit(-1);
@@ -1337,12 +1066,12 @@ public class MainActivity extends AppCompatActivity {
             b.setTag(offset);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(4, 4, 4, 4);
+            lp.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
             b.setLayoutParams(lp);
-            b.setPadding(16, 12, 16, 12);
-            b.setTextColor(getResources().getColor(android.R.color.white));
+            b.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
+            b.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
             b.setBackground(channelItemBackground());
-            setTvTextSize(b, 22);
+            setTvTextSize(b, 20);
             b.setFocusable(true);
             EpgDateList.addView(b);
         }
@@ -1370,9 +1099,9 @@ public class MainActivity extends AppCompatActivity {
             EpgScheduleList.removeAllViews();
             TextView empty = new TextView(this);
             empty.setText("暂无节目信息");
-            empty.setTextColor(getResources().getColor(android.R.color.white));
-            setTvTextSize(empty, 22);
-            empty.setPadding(16, 16, 16, 16);
+            empty.setTextColor(ContextCompat.getColor(this, R.color.tv_text_secondary));
+            setTvTextSize(empty, 20);
+            empty.setPadding(dpToPx(16), dpToPx(16), dpToPx(16), dpToPx(16));
             empty.setFocusable(true);
             empty.setTag(-1);
             EpgScheduleList.addView(empty);
@@ -1422,17 +1151,17 @@ public class MainActivity extends AppCompatActivity {
 
     private TextView createScheduleRow() {
         TextView row = new TextView(this);
-        setTvTextSize(row, 22);
-        row.setTextColor(getResources().getColor(android.R.color.white));
+        setTvTextSize(row, 20);
+        row.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
         row.setFocusable(true);
         row.setSingleLine(true);
         row.setEllipsize(TextUtils.TruncateAt.MARQUEE);
         row.setMarqueeRepeatLimit(-1);
         row.setHorizontallyScrolling(true);
-        row.setPadding(16, 12, 16, 16);
+        row.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-        lp.setMargins(4, 4, 4, 4);
+        lp.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
         row.setLayoutParams(lp);
         row.setBackground(channelItemBackground());
         row.setTag(0);
@@ -1448,8 +1177,8 @@ public class MainActivity extends AppCompatActivity {
     private void fetchSubtitles() {
         final String today = EpgRepository.dateKey(0);
         final String yesterday = EpgRepository.dateKey(-1);
-        int start = epgChannelIndex < 20 ? 0 : 20;
-        int end = epgChannelIndex < 20 ? 20 : liveUrls.length;
+        int start = epgChannelIndex < ChannelCatalog.CCTV_COUNT ? 0 : ChannelCatalog.CCTV_COUNT;
+        int end = epgChannelIndex < ChannelCatalog.CCTV_COUNT ? ChannelCatalog.CCTV_COUNT : ChannelCatalog.count();
         for (int i = start; i < end; i++) {
             final int idx = i;
             epgRepo.fetch(idx, today, epg -> {
@@ -1521,19 +1250,6 @@ public class MainActivity extends AppCompatActivity {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * uiScale * textScale);
     }
 
-    private int mapTextSizeOption(String option) {
-        switch (option) {
-            case "0":
-                return 18;
-            case "2":
-                return 25;
-            case "3":
-                return 30;
-            default:
-                return 22;
-        }
-    }
-
     // 字体大小改变后，实时重设已创建的各个菜单/节目单文字
     private void applyTextSizes() {
         if (menuOverlay == null) {
@@ -1561,21 +1277,15 @@ public class MainActivity extends AppCompatActivity {
             pill.setBackground(pillBackground());
             setTvTextSize((TextView) pill.getChildAt(1), 18);
         }
+        setTvTextSize(overlayChannelNum, 18);
         setTvTextSize(overlayChannelText, 24);
+        setTvTextSize(overlaySourceBadge, 15);
         setTvTextSize(overlayNowText, 20);
-        setTvTextSize(overlayRemainText, 16);
-        setTvTextSize(overlayNextText, 18);
+        setTvTextSize(overlayRemainText, 15);
+        setTvTextSize(overlayNextText, 17);
         setTvTextSize(CoreText, 14);
-        setTvTextSize((TextView) findViewById(R.id.loadingText), 36);
-        setTvTextSize(inputTextView, 48);
-    }
-
-    private int parseColor(String s) {
-        try {
-            return Color.parseColor(s);
-        } catch (Exception e) {
-            return 0xFF5DA9E9;
-        }
+        setTvTextSize((TextView) findViewById(R.id.loadingText), 32);
+        setTvTextSize(inputTextView, 44);
     }
 
     private int dpToPx(float dp) {
@@ -1583,19 +1293,21 @@ public class MainActivity extends AppCompatActivity {
                 getResources().getDisplayMetrics());
     }
 
-    // 「聚焦=主题色实心 / 选中=深底+主题色描边 / 默认=深色」圆角背景
+    // Android TV 10-foot 焦点样式：聚焦=主题色实心+白边 / 选中=深底+主题色描边 / 默认=深灰卡片
     private Drawable focusBackground(int radiusDp, int normalColor) {
         StateListDrawable sld = new StateListDrawable();
         GradientDrawable focused = new GradientDrawable();
         focused.setCornerRadius(dpToPx(radiusDp));
         focused.setColor(accentColor);
+        focused.setStroke(dpToPx(2), 0xE6FFFFFF);
         GradientDrawable selected = new GradientDrawable();
         selected.setCornerRadius(dpToPx(radiusDp));
-        selected.setColor(normalColor);
+        selected.setColor(0xFF222836);
         selected.setStroke(dpToPx(2), accentColor);
         GradientDrawable normal = new GradientDrawable();
         normal.setCornerRadius(dpToPx(radiusDp));
         normal.setColor(normalColor);
+        normal.setStroke(dpToPx(1), 0x1AFFFFFF);
         sld.addState(new int[]{android.R.attr.state_focused}, focused);
         sld.addState(new int[]{android.R.attr.state_selected}, selected);
         sld.addState(new int[]{}, normal);
@@ -1629,16 +1341,30 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private Drawable channelItemBackground() {
-        return focusBackground(6, 0xFF333333);
+        return focusBackground(10, 0xFF1B202C);
     }
 
     private Drawable pillBackground() {
-        return focusBackground(32, 0xFF333333);
+        return focusBackground(28, 0xFF1B202C);
     }
 
     private void applyProgressTint() {
         if (overlayProgress != null && overlayProgress.getProgressDrawable() != null) {
-            overlayProgress.getProgressDrawable().setColorFilter(accentColor, PorterDuff.Mode.SRC_IN);
+            Drawable pd = overlayProgress.getProgressDrawable().mutate();
+            if (pd instanceof LayerDrawable) {
+                Drawable prog = ((LayerDrawable) pd).findDrawableByLayerId(android.R.id.progress);
+                if (prog != null) {
+                    DrawableCompat.setTint(DrawableCompat.wrap(prog), accentColor);
+                }
+            } else {
+                DrawableCompat.setTint(DrawableCompat.wrap(pd), accentColor);
+            }
+        }
+        if (overlayChannelNum != null) {
+            GradientDrawable badge = new GradientDrawable();
+            badge.setCornerRadius(dpToPx(16));
+            badge.setColor(accentColor);
+            overlayChannelNum.setBackground(badge);
         }
     }
 
@@ -1673,7 +1399,7 @@ public class MainActivity extends AppCompatActivity {
         for (int i = 0; i < EpgScheduleList.getChildCount(); i++) {
             EpgScheduleList.getChildAt(i).setTag(null);
         }
-        if (epgChannelIndex >= 0 && epgChannelIndex < liveUrls.length) {
+        if (epgChannelIndex >= 0 && epgChannelIndex < ChannelCatalog.count()) {
             populateEpg(epgChannelIndex);
         }
     }
@@ -1693,21 +1419,14 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleNumericInput() {
-        // 将缓冲区中的数字转换为整数
         if (digitBuffer.length() > 0) {
-            int numericValue = Integer.parseInt(digitBuffer.toString());
-
-            // 检查数字是否在有效范围内
-            if (numericValue > 0 && numericValue <= liveUrls.length) {
-                currentLiveIndex = numericValue - 1;
+            int parsed = UiThemeHelper.parseChannelNumber(digitBuffer.toString(), ChannelCatalog.count());
+            if (parsed >= 0) {
+                currentLiveIndex = parsed;
                 loadLiveUrl();
-                saveCurrentLiveIndex(); // 保存当前位置
+                saveCurrentLiveIndex();
             }
-
-            // 重置缓冲区
             digitBuffer.setLength(0);
-
-            // 取消显示正在输入的数字
             inputTextView.setVisibility(View.INVISIBLE);
         }
     }
@@ -1732,110 +1451,84 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private WebView getCurrentWebview() {
-        if (!enableDualWebView) {
-            return webView1;
-        }
-        if (currentWebView == 0) {
-            return webView0;
-        } else {
-            return webView1;
-        }
+        return webView1;
     }
 
     private void loadLiveUrl() {
+        nativeRefreshRetries = 0;
+        activeFallbackSource = null;
+        playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
+        loadLiveUrlInternal(false);
+    }
+
+    private void loadLiveUrlInternal(boolean forceWebView) {
         if (activityDestroyed) {
             return;
         }
-        if (currentLiveIndex >= 0 && currentLiveIndex < liveUrls.length) {
-            // 主提示：正在切换到 XX
-            String name = channelNames[currentLiveIndex].replaceFirst("^\\d+\\s*", "");
-            String sourceLabel = usesYsp(currentLiveIndex) ? "央视频" : "央视网";
-            ((TextView) findViewById(R.id.loadingText)).setText("正在切换到 " + name + "（" + sourceLabel + "）");
-            // 收起可能残留的 EPG 浮层，避免透出
+        ChannelCatalog.Channel ch = ChannelCatalog.get(currentLiveIndex);
+        if (ch != null) {
+            playbackWatchdog.onChannelLoadStarted(SystemClock.elapsedRealtime());
+            loadGeneration.incrementAndGet();
+            sniffedForGeneration.set(false);
+            skipNativeForCurrentLoad = forceWebView;
+            clearCustomFullscreenView();
+            if (nativeLivePlayer != null) {
+                nativeLivePlayer.stop(true);
+            }
+
+            StreamSource source = activeSource(currentLiveIndex);
+            ((TextView) findViewById(R.id.loadingText))
+                    .setText("正在切换到 " + ch.displayName + "（" + source.label() + "）");
+            if (CoreText != null) {
+                CoreText.setText(enableNativePlayer && !forceWebView ? "原生 ExoPlayer / 极速硬件内核" : webCoreLabel);
+            }
             handler.removeCallbacks(hideOverlayRunnable);
             epgOverlay.setVisibility(View.GONE);
-            // 显示加载的View
             loadingOverlay.setVisibility(View.VISIBLE);
 
             isChanging = true;
 
-            // 预取当前台及相邻台的节目单，换台后浮层可立即显示（缓存命中）
             String epgToday = EpgRepository.dateKey(0);
-            int total = liveUrls.length;
             epgRepo.fetch(currentLiveIndex, epgToday, epg -> { });
-            epgRepo.fetch((currentLiveIndex + 1) % total, epgToday, epg -> { });
-            epgRepo.fetch((currentLiveIndex - 1 + total) % total, epgToday, epg -> { });
+            epgRepo.fetch(ChannelCatalog.wrapIndex(currentLiveIndex, 1), epgToday, epg -> { });
+            epgRepo.fetch(ChannelCatalog.wrapIndex(currentLiveIndex, -1), epgToday, epg -> { });
 
-            if (currentWebView == 0) {
-                currentWebView = 1;
-            } else {
-                currentWebView = 0;
-            }
+            webView1Index = currentLiveIndex;
 
-            if (enableDualWebView) {
-                if (currentWebView == 0) {
-                    webView0Index = currentLiveIndex;
-                } else {
-                    webView1Index = currentLiveIndex;
-                }
-            } else {
-                webView1Index = currentLiveIndex;
-            }
-
-            getCurrentWebview().setInitialScale(getMinimumScale());
-            getCurrentWebview().loadUrl(channelUrl(currentLiveIndex));
+            WebView wv = webView1;
+            resumeSnifferWebView(wv);
+            String targetUrl = source.buildUrl(ch);
+            currentPageUrl = targetUrl != null ? targetUrl : "";
+            wv.setVisibility(View.VISIBLE);
+            wv.setInitialScale(getMinimumScale());
+            wv.loadUrl(currentPageUrl);
         }
     }
 
-    // 该频道是否有央视频源（卫视恒有；央视看 pid 是否存在）
-    private boolean yspAvailable(int index) {
-        if (index < 0) {
-            return false;
-        }
-        if (index >= 20) {
-            return true;
-        }
-        return yspCctvPids != null && index < yspCctvPids.length && yspCctvPids[index] != null;
+    private String savedSourcePref(int index) {
+        return PreferenceManager.getDefaultSharedPreferences(this).getString("source_" + index, null);
     }
 
-    // 该频道当前是否走央视频（央视按记忆，默认央视频）
-    private boolean usesYsp(int index) {
-        if (index < 0) {
-            return false;
+    StreamSource activeSource(int index) {
+        ChannelCatalog.Channel ch = ChannelCatalog.get(index);
+        if (activeFallbackSource != null && activeFallbackSource.supports(ch)) {
+            return activeFallbackSource;
         }
-        if (index >= 20) {
-            return true;
-        }
-        if (!yspAvailable(index)) {
-            return false;
-        }
-        return "ysp".equals(PreferenceManager.getDefaultSharedPreferences(this)
-                .getString("source_" + index, "ysp"));
-    }
-
-    private boolean hasBothSources(int index) {
-        return index >= 0 && index < 20 && yspAvailable(index);
-    }
-
-    private String channelUrl(int index) {
-        if (usesYsp(index)) {
-            if (index >= 20) {
-                return liveUrls[index];
-            }
-            return "https://www.yangshipin.cn/tv/home?pid=" + yspCctvPids[index];
-        }
-        return liveUrls[index];
+        return StreamSource.resolvePrimary(ch, savedSourcePref(index));
     }
 
     private void toggleCurrentSource() {
         int index = currentLiveIndex;
-        if (!hasBothSources(index)) {
+        ChannelCatalog.Channel ch = ChannelCatalog.get(index);
+        StreamSource current = activeSource(index);
+        StreamSource next = StreamSource.alternateFor(ch, current);
+        if (next == null) {
             Toast.makeText(this, "当前频道仅一个源", Toast.LENGTH_SHORT).show();
             return;
         }
-        boolean toYsp = !usesYsp(index);
+        activeFallbackSource = null;
         PreferenceManager.getDefaultSharedPreferences(this).edit()
-                .putString("source_" + index, toYsp ? "ysp" : "cctv").apply();
+                .putString("source_" + index, next.id()).apply();
         updateSourcePill();
         loadLiveUrl();
     }
@@ -1847,27 +1540,23 @@ public class MainActivity extends AppCompatActivity {
         }
         LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(0);
         TextView label = (TextView) pill.getChildAt(1);
-        if (hasBothSources(currentLiveIndex)) {
-            label.setText(usesYsp(currentLiveIndex) ? "源：央视频" : "源：央视网");
-        } else if (currentLiveIndex >= 20) {
-            label.setText("源：央视频");
-        } else {
-            label.setText("源：央视网");
-        }
+        label.setText("源：" + activeSource(currentLiveIndex).label());
     }
 
     // 系统级静音（媒体流）
     private void toggleMute() {
-        boolean mutedNow;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            mutedNow = audioManager.isStreamMute(AudioManager.STREAM_MUSIC);
+            boolean mutedNow = audioManager.isStreamMute(AudioManager.STREAM_MUSIC);
+            videoMuted = !mutedNow;
+            audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
+                    videoMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE,
+                    AudioManager.FLAG_SHOW_UI);
         } else {
-            mutedNow = videoMuted;
+            videoMuted = !videoMuted;
+            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC,
+                    videoMuted ? 0 : Math.max(1, audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) / 2),
+                    AudioManager.FLAG_SHOW_UI);
         }
-        videoMuted = !mutedNow;
-        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC,
-                videoMuted ? AudioManager.ADJUST_MUTE : AudioManager.ADJUST_UNMUTE,
-                AudioManager.FLAG_SHOW_UI);
         updateMutePill();
     }
 
@@ -1885,7 +1574,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void navigateToPreviousLive() {
-        int idx = (currentLiveIndex - 1 + liveUrls.length) % liveUrls.length;
+        int idx = ChannelCatalog.wrapIndex(currentLiveIndex, -1);
         if (enableDirectChannelChange) {
             zapToChannel(idx);
         } else {
@@ -1894,7 +1583,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void navigateToNextLive() {
-        int idx = (currentLiveIndex + 1 + liveUrls.length) % liveUrls.length;
+        int idx = ChannelCatalog.wrapIndex(currentLiveIndex, 1);
         if (enableDirectChannelChange) {
             zapToChannel(idx);
         } else {
@@ -1904,13 +1593,17 @@ public class MainActivity extends AppCompatActivity {
 
     // 连续换台：索引与提示立即更新，停手 300ms 后再真正加载最后选中的台
     private void zapToChannel(int idx) {
+        ChannelCatalog.Channel ch = ChannelCatalog.get(idx);
+        if (ch == null) {
+            return;
+        }
         currentLiveIndex = idx;
+        activeFallbackSource = null;
         saveCurrentLiveIndex();
         switchPending = true;
         isChanging = true;
-        String name = channelNames[idx].replaceFirst("^\\d+\\s*", "");
-        String sourceLabel = usesYsp(idx) ? "央视频" : "央视网";
-        ((TextView) findViewById(R.id.loadingText)).setText("正在切换到 " + name + "（" + sourceLabel + "）");
+        String sourceLabel = activeSource(idx).label();
+        ((TextView) findViewById(R.id.loadingText)).setText("正在切换到 " + ch.displayName + "（" + sourceLabel + "）");
         loadingOverlay.setVisibility(View.VISIBLE);
         epgOverlay.setVisibility(View.GONE);
         handler.removeCallbacks(hideOverlayRunnable);
@@ -1918,7 +1611,7 @@ public class MainActivity extends AppCompatActivity {
         handler.postDelayed(pendingLoadRunnable, 300);
     }
 
-    private class VideoBridge {
+    class VideoBridge {
         @android.webkit.JavascriptInterface
         public void onVideoReady(String fin) {
             final int f;
@@ -1931,17 +1624,89 @@ public class MainActivity extends AppCompatActivity {
                 if (activityDestroyed || switchPending || f != currentLiveIndex) {
                     return;
                 }
-                WebView target = null;
-                if (f == webView0Index && webView0 != null) {
-                    target = webView0;
-                } else if (f == webView1Index && webView1 != null) {
-                    target = webView1;
-                }
-                if (target == null) {
+                if (sniffedForGeneration.get() || (nativeLivePlayer != null && nativeLivePlayer.isActive())) {
                     return;
                 }
-                finishChannelLoad(target, f);
+                if (f != webView1Index || webView1 == null) {
+                    return;
+                }
+                playbackWatchdog.recordProgress(SystemClock.elapsedRealtime());
+                finishChannelLoad(webView1, f);
             });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onPlaybackHeartbeat(String fin, double currentTimeSec,
+                boolean paused, boolean ended, boolean hasError) {
+            final int f;
+            try {
+                f = Integer.parseInt(fin);
+            } catch (Exception e) {
+                return;
+            }
+            handler.post(() -> {
+                if (activityDestroyed || switchPending || pausedInBackground || f != currentLiveIndex) {
+                    return;
+                }
+                if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
+                    return;
+                }
+                PlaybackWatchdog.Action action = playbackWatchdog.onHeartbeat(
+                        currentTimeSec, paused, ended, hasError, SystemClock.elapsedRealtime());
+                applyWatchdogAction(action, hasError ? "video-error" : (ended ? "video-ended" : "stall"));
+            });
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onStreamStalled(String fin, String reason) {
+            final int f;
+            try {
+                f = Integer.parseInt(fin);
+            } catch (Exception e) {
+                return;
+            }
+            handler.post(() -> {
+                if (activityDestroyed || switchPending || pausedInBackground || f != currentLiveIndex) {
+                    return;
+                }
+                if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
+                    return;
+                }
+                PlaybackWatchdog.Action action = playbackWatchdog.onExplicitStall(SystemClock.elapsedRealtime());
+                applyWatchdogAction(action, reason != null ? reason : "stalled");
+            });
+        }
+    }
+
+    void applyWatchdogAction(PlaybackWatchdog.Action action, String reason) {
+        if (activityDestroyed || pausedInBackground || switchPending || action == PlaybackWatchdog.Action.NONE) {
+            return;
+        }
+        if (action == PlaybackWatchdog.Action.TRY_PLAY) {
+            if (webView1 != null) {
+                Log.i(TAG, "Watchdog attempting soft play resume (" + reason + ")");
+                webView1.evaluateJavascript(PageScripts.TRY_PLAY_JS, null);
+            }
+            return;
+        }
+        if (action == PlaybackWatchdog.Action.RELOAD_STREAM) {
+            ChannelCatalog.Channel ch = ChannelCatalog.get(currentLiveIndex);
+            StreamSource current = activeSource(currentLiveIndex);
+            StreamSource fallback = current.fallbackFor(ch);
+            if (playbackWatchdog.shouldFallbackToAlternate(fallback != null)) {
+                Log.w(TAG, current.label() + " failed repeatedly (" + reason
+                        + "), falling back to " + fallback.label() + " for ch=" + currentLiveIndex);
+                activeFallbackSource = fallback;
+                playbackWatchdog.onFallbackActivated(SystemClock.elapsedRealtime());
+                Toast.makeText(this, current.label() + "加载异常，已自动切换至" + fallback.label(),
+                        Toast.LENGTH_SHORT).show();
+                loadLiveUrlInternal(false);
+                return;
+            }
+            Log.w(TAG, "Stream expired/stalled (" + reason + "), auto-refreshing ch="
+                    + currentLiveIndex + " recovery#" + playbackWatchdog.getConsecutiveRecoveries());
+            Toast.makeText(this, "直播流已过期，正在自动刷新…", Toast.LENGTH_SHORT).show();
+            loadLiveUrlInternal(false);
         }
     }
 
@@ -1953,53 +1718,14 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         loadingOverlay.setVisibility(View.GONE);
-        if (view == webView0) {
-            webView0.setVisibility(View.VISIBLE);
-            if (webView1 != null) {
-                webView1.setVisibility(View.GONE);
-                webView1.loadUrl("about:blank");
-            }
-        } else {
-            webView1.setVisibility(View.VISIBLE);
-            if (enableDualWebView && webView0 != null) {
-                webView0.setVisibility(View.GONE);
-                webView0.loadUrl("about:blank");
-            }
-        }
+        view.setVisibility(View.VISIBLE);
         isChanging = false;
         showEpgOverlay(currentLiveIndex);
     }
 
     private int getMinimumScale() {
-        DisplayMetrics displayMetrics = new DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getMetrics(displayMetrics);
-        int screenWidth = displayMetrics.widthPixels;
-        int screenHeight = displayMetrics.heightPixels;
-
-        // 计算缩放比例，使用 double 类型进行计算
-        double scale = Math.min((double) screenWidth / 1920.0, (double) screenHeight / 1080.0) * 100;
-
-        Log.d("scale", "scale: " + scale);
-        // 四舍五入并转为整数
-        return (int) Math.round(scale);
-    }
-
-    // 在需要模拟触摸的地方调用该方法
-    public void simulateTouch(View view, float x, float y) {
-        long downTime = SystemClock.uptimeMillis();
-        long eventTime = SystemClock.uptimeMillis() + 100;
-
-        // 构造 ACTION_DOWN 事件
-        MotionEvent downEvent = MotionEvent.obtain(downTime, eventTime, MotionEvent.ACTION_DOWN, x, y, 0);
-        view.dispatchTouchEvent(downEvent);
-
-        // 构造 ACTION_UP 事件
-        MotionEvent upEvent = MotionEvent.obtain(downTime, eventTime + 100, MotionEvent.ACTION_UP, x, y, 0);
-        view.dispatchTouchEvent(upEvent);
-
-        // 释放事件对象
-        downEvent.recycle();
-        upEvent.recycle();
+        DisplayMetrics displayMetrics = getResources().getDisplayMetrics();
+        return UiThemeHelper.computeMinimumWebScale(displayMetrics.widthPixels, displayMetrics.heightPixels);
     }
 
     // 显示 EPG 浮层：当前节目时间段+进度条+剩余分钟，以及下一节目时间段
@@ -2015,9 +1741,18 @@ public class MainActivity extends AppCompatActivity {
         handler.postDelayed(hideOverlayRunnable, 3000);
     }
 
-    private void renderOverlay(EpgRepository.ChannelEpg epg, int index) {
-        overlayChannelText.setText(channelNames[index].replaceFirst("^\\d+\\s*", "")
-                + "  ·  " + (usesYsp(index) ? "央视频" : "央视网"));
+    void renderOverlay(EpgRepository.ChannelEpg epg, int index) {
+        ChannelCatalog.Channel ch = ChannelCatalog.get(index);
+        String name = ch != null ? ch.displayName : "";
+        if (overlayChannelNum != null) {
+            overlayChannelNum.setText(String.format(Locale.US, "%02d", index + 1));
+        }
+        overlayChannelText.setText(name);
+        if (overlaySourceBadge != null) {
+            StreamSource src = activeSource(index);
+            boolean isNative = nativeLivePlayer != null && nativeLivePlayer.isActive();
+            overlaySourceBadge.setText(isNative ? (src.label() + " · 硬件直出") : src.qualityBadge());
+        }
         if (epg == null) {
             showOverlaySkeleton();
             return;
@@ -2025,16 +1760,14 @@ public class MainActivity extends AppCompatActivity {
         clearSkeleton(overlayNowText);
         clearSkeleton(overlayNextText);
         EpgRepository.Program realCur = epg.current();
-        EpgRepository.Program cur = realCur != null ? realCur : (epg == null ? null : epg.fallbackCurrent);
+        EpgRepository.Program cur = realCur != null ? realCur : epg.fallbackCurrent;
         EpgRepository.Program nxt;
         if (cur != null) {
             overlayNowText.setText(cur.showTime + " — " + EpgRepository.hhmm(cur.end) + "  " + cur.title);
             if (realCur != null) {
-                long now = System.currentTimeMillis() / 1000;
-                long total = cur.end - cur.start;
-                int pct = total > 0 ? (int) Math.max(0, Math.min(100, (now - cur.start) * 100 / total)) : 0;
-                overlayProgress.setProgress(pct);
-                overlayRemainText.setText(Math.max(0, (cur.end - now) / 60) + "分钟");
+                long now = System.currentTimeMillis() / 1000L;
+                overlayProgress.setProgress(EpgParser.progressPercent(cur.start, cur.end, now));
+                overlayRemainText.setText(EpgParser.remainingMinutes(cur.end, now) + "分钟");
                 overlayProgress.setVisibility(View.VISIBLE);
                 overlayRemainText.setVisibility(View.VISIBLE);
                 int ci = epg.currentIndex();
@@ -2111,17 +1844,42 @@ public class MainActivity extends AppCompatActivity {
         if ((getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) == 0) {
             return;
         }
-        // X5 内核路径
-        webView1.setWebContentsDebuggingEnabled(true);
-        // 系统 WebView 路径（API 19+）
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.KITKAT) {
-            android.webkit.WebView.setWebContentsDebuggingEnabled(true);
+        WebView.setWebContentsDebuggingEnabled(true);
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (!isChangingConfigurations()) {
+            pausedInBackground = true;
+            handler.removeCallbacks(silentWatchdogRunnable);
+            loadGeneration.incrementAndGet();
+            if (nativeLivePlayer != null) {
+                nativeLivePlayer.pauseForBackground();
+            }
+            freezeSnifferWebView(webView1);
+        }
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (pausedInBackground && !activityDestroyed) {
+            pausedInBackground = false;
+            loadLiveUrl();
+            handler.removeCallbacks(silentWatchdogRunnable);
+            handler.postDelayed(silentWatchdogRunnable, SILENT_WATCHDOG_INTERVAL_MS);
         }
     }
 
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        clearCustomFullscreenView();
+        if (nativeLivePlayer != null) {
+            nativeLivePlayer.release();
+            nativeLivePlayer = null;
+        }
         if (prefListener != null) {
             PreferenceManager.getDefaultSharedPreferences(this)
                     .unregisterOnSharedPreferenceChangeListener(prefListener);
@@ -2129,6 +1887,7 @@ public class MainActivity extends AppCompatActivity {
         // 移除未执行的定时/轮询任务，避免持有 Activity
         handler.removeCallbacks(hideOverlayRunnable);
         handler.removeCallbacks(pendingLoadRunnable);
+        handler.removeCallbacks(silentWatchdogRunnable);
         if (epgRepo != null) {
             epgRepo.shutdown();
             epgRepo = null;
@@ -2138,25 +1897,10 @@ public class MainActivity extends AppCompatActivity {
         if (webContainer != null) {
             webContainer.removeAllViews();
         }
-        if (webView0 != null) {
-            webView0.destroy();
-            webView0 = null;
-        }
         if (webView1 != null) {
             webView1.destroy();
             webView1 = null;
         }
         super.onDestroy();
-    }
-
-    private boolean checkPermission() {
-        return ContextCompat.checkSelfPermission(this,
-                Manifest.permission.WRITE_EXTERNAL_STORAGE) == PackageManager.PERMISSION_GRANTED;
-    }
-
-    private void requestPermission() {
-        if (!checkPermission()) {
-            ActivityCompat.requestPermissions(this, new String[] { Manifest.permission.WRITE_EXTERNAL_STORAGE , Manifest.permission.READ_EXTERNAL_STORAGE}, 1);
-        }
     }
 }
