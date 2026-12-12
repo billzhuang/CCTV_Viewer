@@ -120,15 +120,21 @@ public class MainActivityTest {
         press(activity, KeyEvent.KEYCODE_DPAD_UP);
         ShadowLooper.idleMainLooper(400, TimeUnit.MILLISECONDS);
 
-        // Simulate video ready via VideoBridge
+        // Simulate video ready via VideoBridge using monotonic loadGeneration token
         MainActivity.VideoBridge bridge = activity.new VideoBridge();
         bridge.onVideoReady("not-a-number");
-        bridge.onVideoReady("999");
+        bridge.onVideoReady("999"); // stale generation ignored
         bridge.onHotSwitchFallback("bad");
         bridge.onHotSwitchFallback("999");
-        bridge.onHotSwitchFallback("0");
+        int genBeforeFallback = activity.currentLoadGeneration();
+        bridge.onHotSwitchFallback(String.valueOf(genBeforeFallback));
         ShadowLooper.idleMainLooper();
-        bridge.onVideoReady("0");
+        // Old generation after fallback must be ignored
+        bridge.onVideoReady(String.valueOf(genBeforeFallback));
+        ShadowLooper.idleMainLooper();
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.loadingOverlay).getVisibility());
+        // Current generation finishes channel load
+        bridge.onVideoReady(String.valueOf(activity.currentLoadGeneration()));
         ShadowLooper.idleMainLooper();
         assertEquals(View.GONE, activity.findViewById(R.id.loadingOverlay).getVisibility());
         assertEquals(View.VISIBLE, activity.findViewById(R.id.epgOverlay).getVisibility());
@@ -142,7 +148,7 @@ public class MainActivityTest {
         assertEquals(View.INVISIBLE, inputTv.getVisibility());
 
         // Mark video ready on channel 1, then test BACK dismisses EPG overlay first
-        bridge.onVideoReady("1");
+        bridge.onVideoReady(String.valueOf(activity.currentLoadGeneration()));
         ShadowLooper.idleMainLooper();
         assertEquals(View.VISIBLE, activity.findViewById(R.id.epgOverlay).getVisibility());
         press(activity, KeyEvent.KEYCODE_BACK);
@@ -423,18 +429,18 @@ public class MainActivityTest {
         // Exercise watchdog heartbeat, explicit stall, automatic Yangshipin -> CCTV fallback, HTTP 403 & error
         MainActivity.VideoBridge bridge = activity.new VideoBridge();
         bridge.onPlaybackHeartbeat("bad", 1.0, false, false, false);
-        bridge.onPlaybackHeartbeat("0", 5.0, false, false, false);
+        bridge.onPlaybackHeartbeat(String.valueOf(activity.currentLoadGeneration()), 5.0, false, false, false);
         bridge.onStreamStalled("bad", "error");
         assertEquals(StreamSource.YANGSHIPIN, activity.activeSource(0));
-        // 1st failure -> reloads Yangshipin
-        bridge.onStreamStalled("0", "ended");
+        // 1st failure -> reloads Yangshipin (increments loadGeneration)
+        bridge.onStreamStalled(String.valueOf(activity.currentLoadGeneration()), "ended");
         ShadowLooper.idleMainLooper();
         assertEquals("直播流已过期，正在自动刷新…", ShadowToast.getTextOfLatestToast());
         assertEquals(StreamSource.YANGSHIPIN, activity.activeSource(0));
 
         // 2nd failure after cooldown -> automatically falls back from Yangshipin to CCTV.com
         ShadowLooper.idleMainLooper(16, TimeUnit.SECONDS);
-        bridge.onStreamStalled("0", "error");
+        bridge.onStreamStalled(String.valueOf(activity.currentLoadGeneration()), "error");
         ShadowLooper.idleMainLooper();
         assertEquals(StreamSource.CCTV, activity.activeSource(0));
         assertEquals("央视频加载异常，已自动切换至央视网", ShadowToast.getTextOfLatestToast());

@@ -10,7 +10,7 @@ public class PageScriptsTest {
 
     @Test
     public void scriptsContainExpectedHooksAndOptimizations() {
-        assertEquals("window.__fin=5;", PageScripts.finAssignment(5));
+        assertEquals("window.__gen=5;", PageScripts.genAssignment(5));
         assertTrue(PageScripts.LEGACY_MSE_DTS_FIX_JS.contains("timestampOffset"));
         assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("cctv.com"));
         assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("yangshipin.cn"));
@@ -24,7 +24,7 @@ public class PageScriptsTest {
         String hot = PageScripts.yspHotSwitchJs("600001800", 1);
         assertTrue(hot.contains("changeTV"));
         assertTrue(hot.contains("600001800"));
-        assertTrue(hot.contains("window.__fin=1;"));
+        assertTrue(hot.contains("window.__gen=1;"));
         assertTrue(PageScripts.yspHotSwitchJs(null, 0).contains("''"));
     }
 }

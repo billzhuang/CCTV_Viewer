@@ -9,7 +9,6 @@ import android.graphics.Bitmap;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.media.AudioManager;
 import android.net.http.SslError;
 import android.os.Build;
@@ -20,7 +19,6 @@ import android.os.SystemClock;
 import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
-import android.util.TypedValue;
 import android.view.KeyEvent;
 import android.view.SurfaceView;
 import android.view.View;
@@ -62,7 +60,7 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView1; // 轻量嗅探 & 兜底系统 WebView（无 X5）
     private boolean webViewPaused = false;
-    private boolean isChanging = false; // 是否正在换台
+    private String lastBuiltDateKey = "";
 
     private int currentLiveIndex;
 
@@ -133,6 +131,7 @@ public class MainActivity extends AppCompatActivity {
         switchPending = false;
         loadLiveUrl();
     };
+    private SharedPreferences defaultPrefs;
     private SharedPreferences.OnSharedPreferenceChangeListener prefListener;
 
     private boolean isMenuOverlayVisible = false;
@@ -158,7 +157,7 @@ public class MainActivity extends AppCompatActivity {
     private int activeCategory = 0; // 当前展开的一级类别：0 央视 / 1 地方
     private boolean videoMuted = false;
     private Boolean enableDirectChannelChange = false;
-    private boolean enableNativePlayer = true;
+    private volatile boolean enableNativePlayer = true;
     private NativeLivePlayer nativeLivePlayer;
     private FrameLayout fullscreenContainer;
     private View customFullscreenView;
@@ -188,23 +187,23 @@ public class MainActivity extends AppCompatActivity {
         DisplayMetrics uiMetrics = getResources().getDisplayMetrics();
         uiScale = UiThemeHelper.computeUiScale(uiMetrics.widthPixels, uiMetrics.heightPixels);
 
-        // 加载设置
-        SharedPreferences sharedPreferences = PreferenceManager.getDefaultSharedPreferences(this);
+        // 加载设置（缓存 SharedPreferences 引用，避免频繁查表）
+        defaultPrefs = PreferenceManager.getDefaultSharedPreferences(this);
 
         // 读取字体大小
-        TEXT_SIZE = UiThemeHelper.mapTextSizeOption(sharedPreferences.getString("text_size", "1"));
+        TEXT_SIZE = UiThemeHelper.mapTextSizeOption(defaultPrefs.getString("text_size", "1"));
         textScale = TEXT_SIZE / 22f;
 
         // 读取直接频道切换设置
-        enableDirectChannelChange = sharedPreferences.getBoolean("direct_channel_change", true);
+        enableDirectChannelChange = defaultPrefs.getBoolean("direct_channel_change", true);
 
         // 读取主题色
         accentColor = UiThemeHelper.parseHexColor(
-                sharedPreferences.getString("theme_color", "#FF5DA9E9"),
+                defaultPrefs.getString("theme_color", "#FF5DA9E9"),
                 UiThemeHelper.DEFAULT_ACCENT_COLOR);
 
         // 读取原生播放器加速设置（零 X5、单轻量系统 WebView）
-        enableNativePlayer = sharedPreferences.getBoolean("native_player", true);
+        enableNativePlayer = defaultPrefs.getBoolean("native_player", true);
 
         // 获取 AudioManager 实例
         audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
@@ -361,10 +360,12 @@ public class MainActivity extends AppCompatActivity {
                 applyThemeColor();
             } else if ("native_player".equals(key)) {
                 enableNativePlayer = prefs.getBoolean(key, true);
-                loadLiveUrl();
+                if (!pausedInBackground && !activityDestroyed) {
+                    loadLiveUrl();
+                }
             }
         };
-        sharedPreferences.registerOnSharedPreferenceChangeListener(prefListener);
+        defaultPrefs.registerOnSharedPreferenceChangeListener(prefListener);
 
         // 加载上次保存的位置并启动流健康看门狗
         loadLastLiveIndex();
@@ -384,7 +385,6 @@ public class MainActivity extends AppCompatActivity {
                 if (webView1 != null) {
                     webView1.setVisibility(View.GONE);
                 }
-                isChanging = false;
                 showEpgOverlay(currentLiveIndex);
             }
 
@@ -448,12 +448,17 @@ public class MainActivity extends AppCompatActivity {
                 if (request == null || request.getUrl() == null || errorResponse == null) {
                     return;
                 }
+                final int gen = loadGeneration.get();
                 int code = errorResponse.getStatusCode();
                 String reqUrl = request.getUrl().toString();
                 PlaybackWatchdog.Action action =
                         playbackWatchdog.onHttpError(code, reqUrl, SystemClock.elapsedRealtime());
                 if (action == PlaybackWatchdog.Action.RELOAD_STREAM) {
-                    handler.post(() -> applyWatchdogAction(action, "http-" + code));
+                    handler.post(() -> {
+                        if (gen == loadGeneration.get()) {
+                            applyWatchdogAction(action, "http-" + code);
+                        }
+                    });
                 }
             }
 
@@ -461,9 +466,14 @@ public class MainActivity extends AppCompatActivity {
             public void onReceivedError(WebView wv, WebResourceRequest request, WebResourceError error) {
                 super.onReceivedError(wv, request, error);
                 if (request != null && request.isForMainFrame()) {
+                    final int gen = loadGeneration.get();
                     PlaybackWatchdog.Action action =
                             playbackWatchdog.onExplicitStall(SystemClock.elapsedRealtime());
-                    handler.post(() -> applyWatchdogAction(action, "main-frame-error"));
+                    handler.post(() -> {
+                        if (gen == loadGeneration.get()) {
+                            applyWatchdogAction(action, "main-frame-error");
+                        }
+                    });
                 }
             }
 
@@ -486,11 +496,11 @@ public class MainActivity extends AppCompatActivity {
                 if (enableNativePlayer && !skipNativeForCurrentLoad && sniffedForGeneration.get()) {
                     return;
                 }
-                final int fin = webView1Index;
+                final int gen = loadGeneration.get();
                 if (legacyChromiumMse) {
                     wv.evaluateJavascript(PageScripts.LEGACY_MSE_DTS_FIX_JS, null);
                 }
-                wv.evaluateJavascript(PageScripts.finAssignment(fin), null);
+                wv.evaluateJavascript(PageScripts.genAssignment(gen), null);
                 wv.evaluateJavascript(PageScripts.VIDEO_READY_JS, value -> { });
             }
         });
@@ -579,6 +589,7 @@ public class MainActivity extends AppCompatActivity {
             wv.stopLoading();
             wv.loadUrl("about:blank");
             wv.clearHistory();
+            currentPageUrl = "";
             if (!webViewPaused) {
                 wv.onPause();
                 webViewPaused = true;
@@ -631,20 +642,8 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    // 方向键,切换五个按钮选择
-                    if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT) {
-                        if (menuOverlaySelectedIndex == 0) {
-                            menuOverlaySelectedIndex = 4;
-                        } else {
-                            menuOverlaySelectedIndex--;
-                        }
-                    } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                        if (menuOverlaySelectedIndex == 4) {
-                            menuOverlaySelectedIndex = 0;
-                        } else {
-                            menuOverlaySelectedIndex++;
-                        }
-                    }
+                    int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
+                    menuOverlaySelectedIndex = TvStyleHelper.wrapIndex(menuOverlaySelectedIndex, delta, 5);
                     menuOverlay.getChildAt(menuOverlaySelectedIndex).requestFocus();
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
@@ -652,15 +651,12 @@ public class MainActivity extends AppCompatActivity {
                     // 中间键,执行按钮操作
                     switch (menuOverlaySelectedIndex) {
                         case 1:
-                            // 刷新页面 / 重新嗅探流（央视网手动刷新同步清脚本缓存）
+                            // 刷新页面 / 重新嗅探流（央视网手动刷新同步清脚本缓存，重置代际与看门狗）
                             if (activeSource(currentLiveIndex) == StreamSource.CCTV && scriptDiskCache != null) {
                                 scriptDiskCache.invalidateAll();
                             }
-                            if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
-                                loadLiveUrl();
-                            } else {
-                                getCurrentWebview().reload();
-                            }
+                            playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
+                            loadLiveUrlInternal(false, false);
                             showMenuOverlay();
                             break;
                         case 2:
@@ -721,20 +717,8 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    // 方向键,切换频道选择
-                    if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (DrawerLayoutSelectedIndex == 0) {
-                            DrawerLayoutSelectedIndex = 3;
-                        } else {
-                            DrawerLayoutSelectedIndex--;
-                        }
-                    } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (DrawerLayoutSelectedIndex == 3) {
-                            DrawerLayoutSelectedIndex = 0;
-                        } else {
-                            DrawerLayoutSelectedIndex++;
-                        }
-                    }
+                    int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+                    DrawerLayoutSelectedIndex = TvStyleHelper.wrapIndex(DrawerLayoutSelectedIndex, delta, 4);
                     DrawerLayout.getChildAt(DrawerLayoutSelectedIndex).requestFocus();
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
@@ -797,20 +781,8 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    // 方向键,切换频道选择
-                    if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (SubMenuCCTVSelectedIndex == 0) {
-                            SubMenuCCTVSelectedIndex = 19;
-                        } else {
-                            SubMenuCCTVSelectedIndex--;
-                        }
-                    } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (SubMenuCCTVSelectedIndex == 19) {
-                            SubMenuCCTVSelectedIndex = 0;
-                        } else {
-                            SubMenuCCTVSelectedIndex++;
-                        }
-                    }
+                    int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+                    SubMenuCCTVSelectedIndex = TvStyleHelper.wrapIndex(SubMenuCCTVSelectedIndex, delta, 20);
                     SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
                     populateEpg(SubMenuCCTVSelectedIndex);
                     return true;
@@ -837,20 +809,8 @@ public class MainActivity extends AppCompatActivity {
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    // 方向键,切换频道选择
-                    if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP) {
-                        if (SubMenuLocalSelectedIndex == 0) {
-                            SubMenuLocalSelectedIndex = 20;
-                        } else {
-                            SubMenuLocalSelectedIndex--;
-                        }
-                    } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                        if (SubMenuLocalSelectedIndex == 20) {
-                            SubMenuLocalSelectedIndex = 0;
-                        } else {
-                            SubMenuLocalSelectedIndex++;
-                        }
-                    }
+                    int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
+                    SubMenuLocalSelectedIndex = TvStyleHelper.wrapIndex(SubMenuLocalSelectedIndex, delta, 21);
                     SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
                     populateEpg(SubMenuLocalSelectedIndex + 20);
                     return true;
@@ -1077,24 +1037,28 @@ public class MainActivity extends AppCompatActivity {
         return item;
     }
 
-    // 构建日期列（今天-6 .. 明天+1）
+    // 构建日期列（今天-6 .. 明天+1）；同一自然日内复用已有视图避免每次开抽屉重建
     private void buildDateColumn() {
-        EpgDateList.removeAllViews();
-        for (int i = 0; i < EPG_DAY_COUNT; i++) {
-            int offset = i - EPG_DAY_PAST;
-            Button b = new Button(this);
-            b.setText(EpgRepository.dateWeekLabel(offset) + "\n" + EpgRepository.dateMdLabel(offset));
-            b.setTag(offset);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
-            lp.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
-            b.setLayoutParams(lp);
-            b.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
-            b.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
-            b.setBackground(channelItemBackground());
-            setTvTextSize(b, 20);
-            b.setFocusable(true);
-            EpgDateList.addView(b);
+        String todayKey = EpgRepository.dateKey(0);
+        if (!todayKey.equals(lastBuiltDateKey) || EpgDateList.getChildCount() != EPG_DAY_COUNT) {
+            lastBuiltDateKey = todayKey;
+            EpgDateList.removeAllViews();
+            for (int i = 0; i < EPG_DAY_COUNT; i++) {
+                int offset = i - EPG_DAY_PAST;
+                Button b = new Button(this);
+                b.setText(EpgRepository.dateWeekLabel(offset) + "\n" + EpgRepository.dateMdLabel(offset));
+                b.setTag(offset);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+                lp.setMargins(dpToPx(4), dpToPx(4), dpToPx(4), dpToPx(4));
+                b.setLayoutParams(lp);
+                b.setPadding(dpToPx(16), dpToPx(12), dpToPx(16), dpToPx(12));
+                b.setTextColor(ContextCompat.getColor(this, R.color.tv_text_primary));
+                b.setBackground(channelItemBackground());
+                setTvTextSize(b, 20);
+                b.setFocusable(true);
+                EpgDateList.addView(b);
+            }
         }
         epgDateOffset = 0;
         epgDateSelectedIndex = EPG_DAY_PAST;
@@ -1108,7 +1072,7 @@ public class MainActivity extends AppCompatActivity {
         final String date = EpgRepository.dateKey(offset);
         renderSchedule(epgRepo.cached(channelIndex, date));
         epgRepo.fetch(channelIndex, date, epg -> {
-            if (epgChannelIndex == channelIndex && epgDateOffset == offset) {
+            if (!activityDestroyed && epgChannelIndex == channelIndex && epgDateOffset == offset) {
                 renderSchedule(epg);
             }
         });
@@ -1268,7 +1232,7 @@ public class MainActivity extends AppCompatActivity {
 
     // 字号按屏幕高度换算成 px（1080p 基准），并乘全局字体缩放
     private void setTvTextSize(TextView tv, float base) {
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * uiScale * textScale);
+        TvStyleHelper.setTvTextSize(tv, base, uiScale, textScale);
     }
 
     // 字体大小改变后，实时重设已创建的各个菜单/节目单文字
@@ -1276,22 +1240,19 @@ public class MainActivity extends AppCompatActivity {
         if (menuOverlay == null) {
             return;
         }
-        LinearLayout first = findViewById(R.id.DrawerLayout);
-        for (int i = 0; i < first.getChildCount(); i++) {
-            View v = first.getChildAt(i);
+        for (int i = 0; i < DrawerLayout.getChildCount(); i++) {
+            View v = DrawerLayout.getChildAt(i);
             if (v instanceof Button) {
                 setTvTextSize((Button) v, 22);
             }
         }
-        applyChannelColTextSize((LinearLayout) findViewById(R.id.subMenuCCTV));
-        applyChannelColTextSize((LinearLayout) findViewById(R.id.subMenuLocal));
-        LinearLayout dates = findViewById(R.id.EpgDateList);
-        for (int i = 0; i < dates.getChildCount(); i++) {
-            setTvTextSize((TextView) dates.getChildAt(i), 22);
+        applyChannelColTextSize(SubMenuCCTV);
+        applyChannelColTextSize(SubMenuLocal);
+        for (int i = 0; i < EpgDateList.getChildCount(); i++) {
+            setTvTextSize((TextView) EpgDateList.getChildAt(i), 22);
         }
-        LinearLayout sched = findViewById(R.id.EpgScheduleList);
-        for (int i = 0; i < sched.getChildCount(); i++) {
-            setTvTextSize((TextView) sched.getChildAt(i), 22);
+        for (int i = 0; i < EpgScheduleList.getChildCount(); i++) {
+            setTvTextSize((TextView) EpgScheduleList.getChildAt(i), 22);
         }
         for (int i = 0; i < menuOverlay.getChildCount(); i++) {
             LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(i);
@@ -1310,40 +1271,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private int dpToPx(float dp) {
-        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, dp,
-                getResources().getDisplayMetrics());
+        return TvStyleHelper.dpToPx(getResources(), dp);
     }
 
     // Android TV 10-foot 焦点样式：聚焦=主题色实心+白边 / 选中=深底+主题色描边 / 默认=深灰卡片
     private Drawable focusBackground(int radiusDp, int normalColor) {
-        StateListDrawable sld = new StateListDrawable();
-        GradientDrawable focused = new GradientDrawable();
-        focused.setCornerRadius(dpToPx(radiusDp));
-        focused.setColor(accentColor);
-        focused.setStroke(dpToPx(2), 0xE6FFFFFF);
-        GradientDrawable selected = new GradientDrawable();
-        selected.setCornerRadius(dpToPx(radiusDp));
-        selected.setColor(0xFF222836);
-        selected.setStroke(dpToPx(2), accentColor);
-        GradientDrawable normal = new GradientDrawable();
-        normal.setCornerRadius(dpToPx(radiusDp));
-        normal.setColor(normalColor);
-        normal.setStroke(dpToPx(1), 0x1AFFFFFF);
-        sld.addState(new int[]{android.R.attr.state_focused}, focused);
-        sld.addState(new int[]{android.R.attr.state_selected}, selected);
-        sld.addState(new int[]{}, normal);
-        return sld;
+        return TvStyleHelper.focusCardDrawable(getResources(), radiusDp, normalColor, accentColor, true);
     }
 
     // 频道列：当前正在播放的频道标记为选中
     private void refreshChannelSelection() {
-        LinearLayout cctvCol = findViewById(R.id.subMenuCCTV);
-        for (int i = 0; i < cctvCol.getChildCount(); i++) {
-            cctvCol.getChildAt(i).setSelected(i == currentLiveIndex);
+        for (int i = 0; i < SubMenuCCTV.getChildCount(); i++) {
+            SubMenuCCTV.getChildAt(i).setSelected(i == currentLiveIndex);
         }
-        LinearLayout localCol = findViewById(R.id.subMenuLocal);
-        for (int i = 0; i < localCol.getChildCount(); i++) {
-            localCol.getChildAt(i).setSelected((i + 20) == currentLiveIndex);
+        for (int i = 0; i < SubMenuLocal.getChildCount(); i++) {
+            SubMenuLocal.getChildAt(i).setSelected((i + 20) == currentLiveIndex);
         }
     }
 
@@ -1397,18 +1339,16 @@ public class MainActivity extends AppCompatActivity {
 
     // 主题色变更后，重设所有已创建控件的焦点背景与进度条颜色
     private void applyThemeColor() {
-        LinearLayout first = findViewById(R.id.DrawerLayout);
-        for (int i = 0; i < first.getChildCount(); i++) {
-            View v = first.getChildAt(i);
+        for (int i = 0; i < DrawerLayout.getChildCount(); i++) {
+            View v = DrawerLayout.getChildAt(i);
             if (v instanceof Button) {
                 v.setBackground(channelItemBackground());
             }
         }
-        applyChannelBackground((LinearLayout) findViewById(R.id.subMenuCCTV));
-        applyChannelBackground((LinearLayout) findViewById(R.id.subMenuLocal));
-        LinearLayout dates = findViewById(R.id.EpgDateList);
-        for (int i = 0; i < dates.getChildCount(); i++) {
-            dates.getChildAt(i).setBackground(channelItemBackground());
+        applyChannelBackground(SubMenuCCTV);
+        applyChannelBackground(SubMenuLocal);
+        for (int i = 0; i < EpgDateList.getChildCount(); i++) {
+            EpgDateList.getChildAt(i).setBackground(channelItemBackground());
         }
         if (menuOverlay != null) {
             for (int i = 0; i < menuOverlay.getChildCount(); i++) {
@@ -1511,8 +1451,6 @@ public class MainActivity extends AppCompatActivity {
             epgOverlay.setVisibility(View.GONE);
             loadingOverlay.setVisibility(View.VISIBLE);
 
-            isChanging = true;
-
             String epgToday = EpgRepository.dateKey(0);
             epgRepo.fetch(currentLiveIndex, epgToday, epg -> { });
             epgRepo.fetch(ChannelCatalog.wrapIndex(currentLiveIndex, 1), epgToday, epg -> { });
@@ -1533,7 +1471,7 @@ public class MainActivity extends AppCompatActivity {
             currentPageUrl = nextUrl;
             wv.setVisibility(View.VISIBLE);
             if (canHotSwitch) {
-                wv.evaluateJavascript(PageScripts.yspHotSwitchJs(ch.yspPid, currentLiveIndex), result -> {
+                wv.evaluateJavascript(PageScripts.yspHotSwitchJs(ch.yspPid, gen), result -> {
                     if (activityDestroyed || gen != loadGeneration.get()) {
                         return;
                     }
@@ -1550,7 +1488,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private String savedSourcePref(int index) {
-        return PreferenceManager.getDefaultSharedPreferences(this).getString("source_" + index, null);
+        return defaultPrefs != null ? defaultPrefs.getString("source_" + index, null) : null;
     }
 
     StreamSource activeSource(int index) {
@@ -1571,8 +1509,9 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         activeFallbackSource = null;
-        PreferenceManager.getDefaultSharedPreferences(this).edit()
-                .putString("source_" + index, next.id()).apply();
+        if (defaultPrefs != null) {
+            defaultPrefs.edit().putString("source_" + index, next.id()).apply();
+        }
         updateSourcePill();
         loadLiveUrl();
     }
@@ -1645,7 +1584,6 @@ public class MainActivity extends AppCompatActivity {
         activeFallbackSource = null;
         saveCurrentLiveIndex();
         switchPending = true;
-        isChanging = true;
         String sourceLabel = activeSource(idx).label();
         ((TextView) findViewById(R.id.loadingText)).setText("正在切换到 " + ch.displayName + "（" + sourceLabel + "）");
         loadingOverlay.setVisibility(View.VISIBLE);
@@ -1657,39 +1595,39 @@ public class MainActivity extends AppCompatActivity {
 
     class VideoBridge {
         @android.webkit.JavascriptInterface
-        public void onVideoReady(String fin) {
-            final int f;
+        public void onVideoReady(String genStr) {
+            final int g;
             try {
-                f = Integer.parseInt(fin);
+                g = Integer.parseInt(genStr);
             } catch (Exception e) {
                 return;
             }
             handler.post(() -> {
-                if (activityDestroyed || switchPending || f != currentLiveIndex) {
+                if (activityDestroyed || switchPending || g != loadGeneration.get()) {
                     return;
                 }
                 if (sniffedForGeneration.get() || (nativeLivePlayer != null && nativeLivePlayer.isActive())) {
                     return;
                 }
-                if (f != webView1Index || webView1 == null) {
+                if (webView1 == null || webView1Index != currentLiveIndex) {
                     return;
                 }
                 playbackWatchdog.recordProgress(SystemClock.elapsedRealtime());
-                finishChannelLoad(webView1, f);
+                finishChannelLoad(webView1, g);
             });
         }
 
         @android.webkit.JavascriptInterface
-        public void onPlaybackHeartbeat(String fin, double currentTimeSec,
+        public void onPlaybackHeartbeat(String genStr, double currentTimeSec,
                 boolean paused, boolean ended, boolean hasError) {
-            final int f;
+            final int g;
             try {
-                f = Integer.parseInt(fin);
+                g = Integer.parseInt(genStr);
             } catch (Exception e) {
                 return;
             }
             handler.post(() -> {
-                if (activityDestroyed || switchPending || pausedInBackground || f != currentLiveIndex) {
+                if (activityDestroyed || switchPending || pausedInBackground || g != loadGeneration.get()) {
                     return;
                 }
                 if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
@@ -1702,32 +1640,32 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @android.webkit.JavascriptInterface
-        public void onHotSwitchFallback(String fin) {
-            final int f;
+        public void onHotSwitchFallback(String genStr) {
+            final int g;
             try {
-                f = Integer.parseInt(fin);
+                g = Integer.parseInt(genStr);
             } catch (Exception e) {
                 return;
             }
             handler.post(() -> {
-                if (activityDestroyed || switchPending || f != currentLiveIndex || f != webView1Index) {
+                if (activityDestroyed || switchPending || g != loadGeneration.get()) {
                     return;
                 }
-                Log.w(TAG, "Hot-switch did not switch stream, falling back to full loadUrl ch=" + f);
+                Log.w(TAG, "Hot-switch did not switch stream, falling back to full loadUrl gen=" + g);
                 loadLiveUrlInternal(false, false);
             });
         }
 
         @android.webkit.JavascriptInterface
-        public void onStreamStalled(String fin, String reason) {
-            final int f;
+        public void onStreamStalled(String genStr, String reason) {
+            final int g;
             try {
-                f = Integer.parseInt(fin);
+                g = Integer.parseInt(genStr);
             } catch (Exception e) {
                 return;
             }
             handler.post(() -> {
-                if (activityDestroyed || switchPending || pausedInBackground || f != currentLiveIndex) {
+                if (activityDestroyed || switchPending || pausedInBackground || g != loadGeneration.get()) {
                     return;
                 }
                 if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
@@ -1774,16 +1712,19 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private void finishChannelLoad(WebView view, int fin) {
+    int currentLoadGeneration() {
+        return loadGeneration.get();
+    }
+
+    private void finishChannelLoad(WebView view, int gen) {
         if (activityDestroyed) {
             return;
         }
-        if (switchPending || fin != currentLiveIndex) {
+        if (switchPending || gen != loadGeneration.get()) {
             return;
         }
         loadingOverlay.setVisibility(View.GONE);
         view.setVisibility(View.VISIBLE);
-        isChanging = false;
         showEpgOverlay(currentLiveIndex);
     }
 
@@ -1797,7 +1738,7 @@ public class MainActivity extends AppCompatActivity {
         epgOverlay.setVisibility(View.VISIBLE);
         renderOverlay(epgRepo.cached(index, EpgRepository.dateKey(0)), index);
         epgRepo.fetchForOverlay(index, epg -> {
-            if (index == currentLiveIndex) {
+            if (!activityDestroyed && index == currentLiveIndex) {
                 renderOverlay(epg, index);
             }
         });
@@ -1944,15 +1885,11 @@ public class MainActivity extends AppCompatActivity {
             nativeLivePlayer.release();
             nativeLivePlayer = null;
         }
-        if (prefListener != null) {
-            PreferenceManager.getDefaultSharedPreferences(this)
-                    .unregisterOnSharedPreferenceChangeListener(prefListener);
+        if (prefListener != null && defaultPrefs != null) {
+            defaultPrefs.unregisterOnSharedPreferenceChangeListener(prefListener);
         }
-        // 移除未执行的定时/轮询任务，避免持有 Activity
-        handler.removeCallbacks(hideOverlayRunnable);
-        handler.removeCallbacks(pendingLoadRunnable);
-        handler.removeCallbacks(numericInputRunnable);
-        handler.removeCallbacks(silentWatchdogRunnable);
+        // 全量移除所有挂起回调（含匿名延时任务），避免持有 Activity 引用
+        handler.removeCallbacksAndMessages(null);
         if (epgRepo != null) {
             epgRepo.shutdown();
             epgRepo = null;

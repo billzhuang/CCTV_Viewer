@@ -10,8 +10,8 @@ public final class PageScripts {
     private PageScripts() {
     }
 
-    public static String finAssignment(int fin) {
-        return "window.__fin=" + fin + ";";
+    public static String genAssignment(int gen) {
+        return "window.__gen=" + gen + ";";
     }
 
     /**
@@ -19,7 +19,7 @@ public final class PageScripts {
      * avoiding full page reloads and WASM recompilation (2x+ faster channel zapping).
      * Returns {@code "ok"} if hot switch was initiated, or {@code "fallback"} to trigger full loadUrl.
      */
-    public static String yspHotSwitchJs(String pid, int fin) {
+    public static String yspHotSwitchJs(String pid, int gen) {
         String safePid = pid == null ? "" : pid.replace("'", "");
         return "(function(){"
                 + "try{"
@@ -41,7 +41,7 @@ public final class PageScripts {
                 + "if(!target)return 'fallback';"
                 + "var oldV=document.querySelector('video');"
                 + "var oldSrc=oldV?oldV.src:'';"
-                + "window.__fin=" + fin + ";"
+                + "window.__gen=" + gen + ";"
                 + "window.__hotSwitching=true;"
                 + "tva.changeTV(target);"
                 + "if(window.__hotSwitchTimer)clearInterval(window.__hotSwitchTimer);"
@@ -63,10 +63,10 @@ public final class PageScripts {
                 + "if(!v.__cctvHooked){v.__cctvHooked=true;"
                 + "['error','ended'].forEach(function(ev){v.addEventListener(ev,function(){"
                 + "if(window.__hotSwitching)return;"
-                + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__fin),ev);}catch(e){}"
+                + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__gen),ev);}catch(e){}"
                 + "});});}"
                 + "}catch(e){}}"
-                + "try{if(window.CctvBridge)window.CctvBridge.onVideoReady(String(window.__fin));}catch(e){}"
+                + "try{if(window.CctvBridge)window.CctvBridge.onVideoReady(String(window.__gen));}catch(e){}"
                 + "}"
                 + "window.__hotSwitchTimer=setInterval(function(){"
                 + "var v=document.querySelector('video');"
@@ -77,7 +77,7 @@ public final class PageScripts {
                 + "if(done)return;done=true;"
                 + "window.__hotSwitching=false;"
                 + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
-                + "try{if(window.CctvBridge)window.CctvBridge.onHotSwitchFallback(String(window.__fin));}catch(e){}"
+                + "try{if(window.CctvBridge)window.CctvBridge.onHotSwitchFallback(String(window.__gen));}catch(e){}"
                 + "return;}"
                 + "if(elapsed>12000){finish(v,!!(v&&v.videoWidth>0));}"
                 + "},150);"
@@ -214,14 +214,14 @@ public final class PageScripts {
                                     if (!window.CctvBridge) return;
                                     if (!activeVideo) {
                                         window.CctvBridge.onPlaybackHeartbeat(
-                                            String(window.__fin), 0, false, false, false);
+                                            String(window.__gen), 0, false, false, false);
                                         return;
                                     }
                                     if (!domPruned && isReady(activeVideo)) {
                                         pruneNonVideoDom(activeVideo);
                                     }
                                     window.CctvBridge.onPlaybackHeartbeat(
-                                        String(window.__fin),
+                                        String(window.__gen),
                                         Number(activeVideo.currentTime || 0),
                                         !!activeVideo.paused,
                                         !!activeVideo.ended,
@@ -239,7 +239,7 @@ public final class PageScripts {
                             startHealthMonitor();
                             try {
                                 if (window.CctvBridge) {
-                                    window.CctvBridge.onVideoReady(String(window.__fin));
+                                    window.CctvBridge.onVideoReady(String(window.__gen));
                                 }
                             } catch (e) {}
                         }
@@ -274,7 +274,7 @@ public final class PageScripts {
                                     if (window.__hotSwitching) return;
                                     try {
                                         if (window.CctvBridge) {
-                                            window.CctvBridge.onStreamStalled(String(window.__fin), ev);
+                                            window.CctvBridge.onStreamStalled(String(window.__gen), ev);
                                         }
                                     } catch (e) {}
                                 });

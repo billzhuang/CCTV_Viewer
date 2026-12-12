@@ -3,18 +3,15 @@ package com.eanyatonic.cctvViewer;
 import android.content.SharedPreferences;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
-import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.StateListDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.SpannableString;
 import android.text.Spanned;
 import android.text.style.ForegroundColorSpan;
-import android.util.DisplayMetrics;
-import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -43,6 +40,9 @@ public class SettingsActivity extends AppCompatActivity {
             implements SharedPreferences.OnSharedPreferenceChangeListener {
         private float uiScale = 1f;
         private float textScale = 1f;
+        private int cachedAccent = UiThemeHelper.DEFAULT_ACCENT_COLOR;
+        private ViewTreeObserver.OnGlobalFocusChangeListener focusListener;
+        private final Runnable delayedAccentRefresh = this::applyAccentToSettings;
 
         @Override
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
@@ -59,84 +59,97 @@ public class SettingsActivity extends AppCompatActivity {
         @Override
         public void onViewCreated(@NonNull View view, Bundle savedInstanceState) {
             super.onViewCreated(view, savedInstanceState);
-            DisplayMetrics dm = getResources().getDisplayMetrics();
-            uiScale = Math.min(dm.widthPixels, dm.heightPixels) / 1080f;
-            updateTextScale();
-            getListView().setClipToPadding(false);
-            int padV = dp(24);
-            getListView().setPadding(0, padV, 0, padV);
-            getListView().addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
+            uiScale = TvStyleHelper.computeScaleFromMetrics(getResources().getDisplayMetrics());
+            updateThemeCache();
+            RecyclerView listView = getListView();
+            listView.setClipToPadding(false);
+            int padV = TvStyleHelper.dpToPx(getResources(), 24);
+            listView.setPadding(0, padV, 0, padV);
+            listView.addOnChildAttachStateChangeListener(new RecyclerView.OnChildAttachStateChangeListener() {
                 @Override
                 public void onChildViewAttachedToWindow(@NonNull View child) {
-                    styleRow(child);
+                    if (isAdded()) {
+                        styleRow(child);
+                    }
                 }
 
                 @Override
                 public void onChildViewDetachedFromWindow(@NonNull View child) {
                 }
             });
-            getListView().getViewTreeObserver().addOnGlobalFocusChangeListener((oldFocus, newFocus) -> {
-                if (newFocus == null) {
+            focusListener = (oldFocus, newFocus) -> {
+                if (!isAdded() || getView() == null || newFocus == null) {
                     return;
                 }
+                RecyclerView lv = getListView();
                 View row = newFocus;
                 ViewParent parent = row.getParent();
-                while (parent != null && parent != getListView()) {
+                while (parent != null && parent != lv) {
                     if (!(parent instanceof View)) {
                         return;
                     }
                     row = (View) parent;
                     parent = row.getParent();
                 }
-                if (parent == getListView()) {
+                if (parent == lv) {
                     styleRow(row);
                 }
-            });
+            };
+            listView.getViewTreeObserver().addOnGlobalFocusChangeListener(focusListener);
             view.post(() -> {
+                if (!isAdded() || getView() == null) {
+                    return;
+                }
                 getListView().scrollToPosition(0);
                 applyAccentToSettings();
             });
         }
 
-        private int accentColor() {
+        @Override
+        public void onDestroyView() {
+            RecyclerView lv = getListView();
+            if (lv != null) {
+                lv.removeCallbacks(delayedAccentRefresh);
+                if (focusListener != null) {
+                    ViewTreeObserver vto = lv.getViewTreeObserver();
+                    if (vto.isAlive()) {
+                        vto.removeOnGlobalFocusChangeListener(focusListener);
+                    }
+                    focusListener = null;
+                }
+            }
+            super.onDestroyView();
+        }
+
+        private void updateThemeCache() {
             SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(requireContext());
-            return UiThemeHelper.parseHexColor(
+            int size = UiThemeHelper.mapTextSizeOption(sp.getString("text_size", "1"));
+            textScale = size / 22f;
+            cachedAccent = UiThemeHelper.parseHexColor(
                     sp.getString("theme_color", "#FF5DA9E9"),
                     UiThemeHelper.DEFAULT_ACCENT_COLOR);
         }
 
-        private int dp(float v) {
-            return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
-                    getResources().getDisplayMetrics());
-        }
-
-        private StateListDrawable rowBackground() {
-            int accent = accentColor();
-            StateListDrawable sld = new StateListDrawable();
-            GradientDrawable focused = new GradientDrawable();
-            focused.setCornerRadius(dp(12));
-            focused.setColor(accent);
-            focused.setStroke(dp(2), 0xE6FFFFFF);
-            GradientDrawable normal = new GradientDrawable();
-            normal.setCornerRadius(dp(12));
-            normal.setColor(0xFF1B202C);
-            normal.setStroke(dp(1), 0x1FFFFFFF);
-            sld.addState(new int[]{android.R.attr.state_focused}, focused);
-            sld.addState(new int[]{}, normal);
-            return sld;
-        }
-
         private void styleRow(View row) {
+            if (!isAdded()) {
+                return;
+            }
+            String styleKey = cachedAccent + "|" + textScale;
+            if (styleKey.equals(row.getTag(R.id.tag_row_style))) {
+                return;
+            }
+            row.setTag(R.id.tag_row_style, styleKey);
             if (row.findViewById(android.R.id.widget_frame) == null) {
                 View title = row.findViewById(android.R.id.title);
                 if (title instanceof TextView) {
-                    ((TextView) title).setTextColor(accentColor());
+                    ((TextView) title).setTextColor(cachedAccent);
                     setPx((TextView) title, 16);
                 }
                 return;
             }
-            row.setBackground(rowBackground());
-            tintSwitches(row, accentColor());
+            row.setBackground(TvStyleHelper.focusCardDrawable(
+                    getResources(), 12, TvStyleHelper.CARD_BG_DARK, cachedAccent, false));
+            tintSwitches(row, cachedAccent);
             View title = row.findViewById(android.R.id.title);
             if (title instanceof TextView) {
                 setPx((TextView) title, 22);
@@ -148,13 +161,7 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void setPx(TextView tv, float base) {
-            tv.setTextSize(TypedValue.COMPLEX_UNIT_PX, base * uiScale * textScale);
-        }
-
-        private void updateTextScale() {
-            SharedPreferences sp = PreferenceManager.getDefaultSharedPreferences(requireContext());
-            int size = UiThemeHelper.mapTextSizeOption(sp.getString("text_size", "1"));
-            textScale = size / 22f;
+            TvStyleHelper.setTvTextSize(tv, base, uiScale, textScale);
         }
 
         private void tintSwitches(View v, int accent) {
@@ -197,6 +204,9 @@ public class SettingsActivity extends AppCompatActivity {
         }
 
         private void applyAccentToSettings() {
+            if (!isAdded() || getView() == null) {
+                return;
+            }
             RecyclerView list = getListView();
             if (list == null) {
                 return;
@@ -222,12 +232,20 @@ public class SettingsActivity extends AppCompatActivity {
 
         @Override
         public void onSharedPreferenceChanged(SharedPreferences sharedPreferences, String key) {
+            if (!isAdded() || getView() == null) {
+                return;
+            }
             if ("text_size".equals(key)) {
-                updateTextScale();
+                updateThemeCache();
                 applyAccentToSettings();
             } else if ("theme_color".equals(key)) {
+                updateThemeCache();
                 applyAccentToSettings();
-                getListView().postDelayed(this::applyAccentToSettings, 200);
+                RecyclerView lv = getListView();
+                if (lv != null) {
+                    lv.removeCallbacks(delayedAccentRefresh);
+                    lv.postDelayed(delayedAccentRefresh, 200);
+                }
             }
             Toast.makeText(getContext(), "已生效", Toast.LENGTH_SHORT).show();
         }

@@ -12,11 +12,13 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 
 /**
  * EPG 节目单数据层：内存缓存 + 并发去重 + 零点跨天兜底。
@@ -24,6 +26,7 @@ import java.util.concurrent.Executors;
 public class EpgRepository {
 
     private static final String TAG = "EpgRepository";
+    static final int MAX_CACHE_ENTRIES = 160;
 
     public interface Callback {
         void onResult(ChannelEpg epg);
@@ -106,7 +109,12 @@ public class EpgRepository {
     private final Dispatcher dispatcher;
     private final Fetcher fetcher;
     private final Clock clock;
-    private final Map<String, ChannelEpg> cache = new HashMap<>();
+    private final Map<String, ChannelEpg> cache = new LinkedHashMap<String, ChannelEpg>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, ChannelEpg> eldest) {
+            return size() > MAX_CACHE_ENTRIES;
+        }
+    };
     private final Map<String, List<Callback>> pending = new HashMap<>();
 
     public EpgRepository() {
@@ -196,29 +204,35 @@ public class EpgRepository {
             waiters.add(cb);
         }
         if (launch) {
-            ioExecutor.execute(() -> {
-                ChannelEpg result = null;
-                try {
-                    result = EpgParser.parse(code, date, fetcher.fetch(code, date));
-                    if (result != null && !result.programs.isEmpty()) {
-                        synchronized (cache) {
-                            cache.put(key, result);
+            try {
+                ioExecutor.execute(() -> {
+                    ChannelEpg result = null;
+                    try {
+                        result = EpgParser.parse(code, date, fetcher.fetch(code, date));
+                        if (result != null && !result.programs.isEmpty()) {
+                            synchronized (cache) {
+                                cache.put(key, result);
+                            }
+                        }
+                    } catch (Exception e) {
+                        Log.w(TAG, "拉取节目单失败 " + code + " " + date, e);
+                    }
+                    List<Callback> waiters;
+                    synchronized (pending) {
+                        waiters = pending.remove(key);
+                    }
+                    final ChannelEpg delivered = result;
+                    if (waiters != null) {
+                        for (Callback c : waiters) {
+                            dispatcher.post(() -> c.onResult(delivered));
                         }
                     }
-                } catch (Exception e) {
-                    Log.w(TAG, "拉取节目单失败 " + code + " " + date, e);
-                }
-                List<Callback> waiters;
+                });
+            } catch (RejectedExecutionException ignored) {
                 synchronized (pending) {
-                    waiters = pending.remove(key);
+                    pending.remove(key);
                 }
-                final ChannelEpg delivered = result;
-                if (waiters != null) {
-                    for (Callback c : waiters) {
-                        dispatcher.post(() -> c.onResult(delivered));
-                    }
-                }
-            });
+            }
         }
     }
 

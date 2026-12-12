@@ -6,9 +6,13 @@ import android.webkit.WebResourceResponse;
 import java.io.ByteArrayInputStream;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * URL filter & HLS stream classifier for Yangshipin / CCTV.
@@ -26,6 +30,52 @@ public final class StreamSniffer {
 
     private static final byte[] EMPTY_BYTES = new byte[0];
     private static final byte[] EMPTY_JSON_BYTES = "{}".getBytes(StandardCharsets.UTF_8);
+
+    private static final String[] BLOCKED_SUBSTRINGS = {
+            "kvcollect",
+            "btrace.yangshipin.cn",
+            "aatc-api.yangshipin.cn",
+            "pcsite.ysp.cctv.cn",
+            "h5trace",
+            "html5player_analysis",
+            "cntv_advertise",
+            "beacon.cdn",
+            "report.ysp",
+            "hm.baidu.com",
+            "google-analytics",
+            "googletagmanager",
+            "doubleclick.net",
+            "sensorsdata",
+            "umeng.com",
+            "quicktracking",
+            "o.alicdn.com/qtsdk",
+            "ydh5.yangshipin.cn/brochure",
+            "cctvh5-share",
+            "cctvh5-callapp",
+            "cctvh5-jsbridge",
+            "2019whitetop/",
+            "2019dlbhyjs/",
+            "/pc_nav/",
+            "/mapjs/",
+            "dianshibao.js",
+            "top2023newindex.js",
+            "daohang211126.js",
+            "gray20221130.js",
+            "md5login.js",
+            "mylogin.js",
+            "hlsp2p.js",
+            "qvb.qcloud.com",
+            "/three.",
+            "three.min.js",
+            "/vr.js",
+            "vrplayer",
+            "/vr/"
+    };
+
+    private static final Set<String> BLOCKED_EXTENSIONS = Collections.unmodifiableSet(new HashSet<>(Arrays.asList(
+            ".woff2", ".woff", ".ttf", ".otf", ".eot", ".ico",
+            ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg"
+    )));
 
     private StreamSniffer() {
     }
@@ -94,68 +144,30 @@ public final class StreamSniffer {
             return false;
         }
         String lower = url.toLowerCase(Locale.US);
+        String path = stripQuery(lower);
+
+        // Fast-path: live media segments and playlists are the highest-frequency requests during playback
+        int lastDot = path.lastIndexOf('.');
+        if (lastDot >= 0) {
+            String ext = path.substring(lastDot);
+            if (".ts".equals(ext) || ".m4s".equals(ext) || ".aac".equals(ext) || ".m3u8".equals(ext)) {
+                return false;
+            }
+            if (BLOCKED_EXTENSIONS.contains(ext)) {
+                return true;
+            }
+        }
 
         if (lower.contains("mediadata.xuexi.cn") && !lower.contains("rcfg")) {
             return true;
         }
 
-        if (lower.contains("kvcollect")
-                || lower.contains("btrace.yangshipin.cn")
-                || lower.contains("aatc-api.yangshipin.cn")
-                || lower.contains("pcsite.ysp.cctv.cn")
-                || lower.contains("h5trace")
-                || lower.contains("html5player_analysis")
-                || lower.contains("cntv_advertise")
-                || lower.contains("beacon.cdn")
-                || lower.contains("report.ysp")
-                || lower.contains("hm.baidu.com")
-                || lower.contains("google-analytics")
-                || lower.contains("googletagmanager")
-                || lower.contains("doubleclick.net")
-                || lower.contains("sensorsdata")
-                || lower.contains("umeng.com")
-                || lower.contains("quicktracking")
-                || lower.contains("o.alicdn.com/qtsdk")
-                || lower.contains("ydh5.yangshipin.cn/brochure")
-                || lower.contains("cctvh5-share")
-                || lower.contains("cctvh5-callapp")
-                || lower.contains("cctvh5-jsbridge")
-                || lower.contains("2019whitetop/")
-                || lower.contains("2019dlbhyjs/")
-                || lower.contains("/pc_nav/")
-                || lower.contains("/mapjs/")
-                || lower.contains("dianshibao.js")
-                || lower.contains("top2023newindex.js")
-                || lower.contains("daohang211126.js")
-                || lower.contains("gray20221130.js")
-                || lower.contains("md5login.js")
-                || lower.contains("mylogin.js")
-                || lower.contains("hlsp2p.js")
-                || lower.contains("qvb.qcloud.com")) {
-            return true;
+        for (String token : BLOCKED_SUBSTRINGS) {
+            if (lower.contains(token)) {
+                return true;
+            }
         }
-
-        if (lower.contains("/three.")
-                || lower.contains("three.min.js")
-                || lower.contains("/vr.js")
-                || lower.contains("vrplayer")
-                || lower.contains("/vr/")) {
-            return true;
-        }
-
-        String path = stripQuery(lower);
-        return path.endsWith(".woff2")
-                || path.endsWith(".woff")
-                || path.endsWith(".ttf")
-                || path.endsWith(".otf")
-                || path.endsWith(".eot")
-                || path.endsWith(".ico")
-                || path.endsWith(".png")
-                || path.endsWith(".jpg")
-                || path.endsWith(".jpeg")
-                || path.endsWith(".webp")
-                || path.endsWith(".gif")
-                || path.endsWith(".svg");
+        return false;
     }
 
     public static boolean isMediaSegment(String url) {
