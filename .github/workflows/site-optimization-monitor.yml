@@ -1,0 +1,110 @@
+name: Site Optimization Monitor
+
+on:
+  schedule:
+    # Daily at 09:30 Asia/Shanghai (01:30 UTC)
+    - cron: '30 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: site-optimization-monitor
+  cancel-in-progress: true
+
+jobs:
+  verify-optimizations:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Playwright & Chromium
+        run: |
+          python -m pip install --upgrade pip
+          pip install playwright
+          playwright install chromium
+
+      - name: Run Yangshipin & CCTV.com optimization contract checks
+        id: monitor
+        continue-on-error: true
+        env:
+          MONITOR_REPORT_JSON: /tmp/monitor_report.json
+        run: python3 scripts/check_site_optimizations.py
+
+      - name: Sync GitHub alert issue on failure or recovery
+        if: always()
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const fs = require('fs');
+            const label = 'optimization-alert';
+            const title = '[Monitor] Yangshipin / CCTV.com optimization contract check failed';
+            const passed = '${{ steps.monitor.outcome }}' === 'success';
+            const runUrl = `${context.serverUrl}/${context.repo.owner}/${context.repo.repo}/actions/runs/${context.runId}`;
+
+            let reportMd = 'Monitor script did not emit a JSON report; inspect workflow logs.';
+            if (fs.existsSync('/tmp/monitor_report.json')) {
+              const parsed = JSON.parse(fs.readFileSync('/tmp/monitor_report.json', 'utf8'));
+              reportMd = parsed.markdown || reportMd;
+            }
+
+            try {
+              await github.rest.issues.getLabel({ ...context.repo, name: label });
+            } catch (e) {
+              await github.rest.issues.createLabel({
+                ...context.repo,
+                name: label,
+                color: 'd93f0b',
+                description: 'Automated alert when upstream site changes break TV optimizations'
+              });
+            }
+
+            const existing = await github.rest.issues.listForRepo({
+              ...context.repo,
+              state: 'open',
+              labels: label,
+              per_page: 5
+            });
+            const openIssue = existing.data[0];
+
+            if (!passed) {
+              const body = `${reportMd}\nWorkflow run: ${runUrl}\n`;
+              if (openIssue) {
+                await github.rest.issues.createComment({
+                  ...context.repo,
+                  issue_number: openIssue.number,
+                  body: `Still failing on scheduled check:\n\n${body}`
+                });
+              } else {
+                await github.rest.issues.create({
+                  ...context.repo,
+                  title,
+                  labels: [label],
+                  body
+                });
+              }
+            } else if (openIssue) {
+              await github.rest.issues.createComment({
+                ...context.repo,
+                issue_number: openIssue.number,
+                body: `All optimization contract checks recovered and passed!\n\n${reportMd}\nWorkflow run: ${runUrl}`
+              });
+              await github.rest.issues.update({
+                ...context.repo,
+                issue_number: openIssue.number,
+                state: 'closed'
+              });
+            }
+
+      - name: Fail job if critical optimization check failed
+        if: steps.monitor.outcome != 'success'
+        run: exit 1
