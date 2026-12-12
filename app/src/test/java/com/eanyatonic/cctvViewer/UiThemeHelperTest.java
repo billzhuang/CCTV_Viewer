@@ -48,5 +48,11 @@ public class UiThemeHelperTest {
         assertEquals(-1, UiThemeHelper.parseChannelNumber("", 41));
         assertEquals(-1, UiThemeHelper.parseChannelNumber(null, 41));
         assertEquals(-1, UiThemeHelper.parseChannelNumber("1", 0));
+
+        assertEquals(66, UiThemeHelper.parseMajorVersion("66.0.3359.158"));
+        assertEquals(119, UiThemeHelper.parseMajorVersion("119"));
+        assertEquals(-1, UiThemeHelper.parseMajorVersion(""));
+        assertEquals(-1, UiThemeHelper.parseMajorVersion(null));
+        assertEquals(-1, UiThemeHelper.parseMajorVersion("abc.1"));
     }
 }

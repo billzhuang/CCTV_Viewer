@@ -75,4 +75,20 @@ public final class UiThemeHelper {
         }
         return -1;
     }
+
+    /**
+     * Parses leading major version number from strings like "66.0.3359.158", or -1 if invalid.
+     */
+    public static int parseMajorVersion(String versionName) {
+        if (versionName == null || versionName.isEmpty()) {
+            return -1;
+        }
+        int dot = versionName.indexOf('.');
+        String major = dot >= 0 ? versionName.substring(0, dot) : versionName;
+        try {
+            return Integer.parseInt(major.trim());
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
 }

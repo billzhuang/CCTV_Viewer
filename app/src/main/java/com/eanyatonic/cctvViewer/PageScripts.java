@@ -14,6 +14,49 @@ public final class PageScripts {
         return "window.__fin=" + fin + ";";
     }
 
+    /**
+     * MSE compatibility shim for Chromium WebView &lt; 75 (e.g. Sony BRAVIA Android 9 Chrome 66):
+     * old Chromium FrameProcessor rejects fMP4 B-frame segments whose initial DTS is slightly
+     * negative (e.g. -20ms). Shifting SourceBuffer.timestampOffset by +0.1s (100ms) keeps
+     * audio and video locked in sync and strictly positive without triggering player re-seeks.
+     */
+    public static final String LEGACY_MSE_DTS_FIX_JS =
+            """
+                    (function () {
+                        if (window.__legacyMsePatched || !window.MediaSource || !window.SourceBuffer) return;
+                        window.__legacyMsePatched = true;
+                        var SHIFT = 0.1;
+                        try { console.log('[tv-mse] legacy Chromium MSE +0.1s shim active'); } catch (e) {}
+                        var desc = Object.getOwnPropertyDescriptor(SourceBuffer.prototype, 'timestampOffset');
+                        var origAdd = MediaSource.prototype.addSourceBuffer;
+                        MediaSource.prototype.addSourceBuffer = function () {
+                            var sb = origAdd.apply(this, arguments);
+                            try {
+                                if (desc && desc.set) desc.set.call(sb, SHIFT);
+                                else sb.timestampOffset = SHIFT;
+                                sb.__lastWrittenOffset = SHIFT;
+                            } catch (e) {}
+                            return sb;
+                        };
+                        if (desc && desc.set && desc.get) {
+                            Object.defineProperty(SourceBuffer.prototype, 'timestampOffset', {
+                                configurable: true,
+                                get: function () {
+                                    return desc.get.call(this);
+                                },
+                                set: function (val) {
+                                    var n = Number(val || 0);
+                                    var target = (this.__lastWrittenOffset !== undefined
+                                            && Math.abs(n - this.__lastWrittenOffset) < 0.001)
+                                            ? n : (n + SHIFT);
+                                    this.__lastWrittenOffset = target;
+                                    desc.set.call(this, target);
+                                }
+                            });
+                        }
+                    })();
+                    """;
+
     public static final String PAGE_CLEANUP_JS =
             """
                     // 事件驱动清理央视网/央视频冗余节点与动画，降低 WebView 渲染负载
@@ -169,7 +212,16 @@ public final class PageScripts {
                             } catch (e) {}
                         }
                         function enforce(v) {
-                            try { v.muted = false; v.volume = 1; } catch (e) {}
+                            try {
+                                v.muted = false;
+                                v.volume = 1;
+                                if (!signaled && v.currentTime < 0.05 && v.buffered && v.buffered.length > 0) {
+                                    var bStart = v.buffered.start(0);
+                                    if (bStart > 0 && bStart < 0.5) {
+                                        v.currentTime = bStart + 0.02;
+                                    }
+                                }
+                            } catch (e) {}
                         }
                         function isReady(v) {
                             return v && v.readyState >= 2 && !v.paused && v.currentTime > 0 && v.videoWidth > 0;
@@ -178,12 +230,13 @@ public final class PageScripts {
                             if (!v || v.__cctvHooked) return;
                             v.__cctvHooked = true;
                             activeVideo = v;
-                            ['loadeddata', 'play', 'playing', 'timeupdate'].forEach(function (ev) {
-                                v.addEventListener(ev, function () {
-                                    enforce(v);
-                                    if (isReady(v)) signal(v, true);
+                            ['loadedmetadata', 'loadeddata', 'canplay', 'progress', 'play', 'playing', 'timeupdate']
+                                .forEach(function (ev) {
+                                    v.addEventListener(ev, function () {
+                                        enforce(v);
+                                        if (isReady(v)) signal(v, true);
+                                    });
                                 });
-                            });
                             ['error', 'ended'].forEach(function (ev) {
                                 v.addEventListener(ev, function () {
                                     try {

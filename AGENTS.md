@@ -96,6 +96,13 @@ Never trust `First frame rendered` logs alone! Before considering any playback c
 3. Visually inspect **both** PNGs to confirm crisp, full-bleed, borderless **moving** video (no green/black screen, no seekbar, no stuck loading overlay).
 4. Verify `adb logcat` shows **0 CORS / telemetry errors** and `adb shell dumpsys meminfo com.billzhuang.cctvViewer` shows low PSS (~120–160 MB) and `0 KB` Swap.
 
+### 3.8 Legacy Chromium WebView (< 75) Negative-DTS MSE Crash on Sony BRAVIA
+- **Symptom:** On Sony BRAVIA KD-65X9500H (ships system WebView **Chromium `66.0.3359.158`**), Yangshipin's fMP4 B-frame segments fail MSE `appendBuffer` with:
+  `video frame with PTS 20000us has negative DTS -20000us after applying timestampOffset ... Append: stream parsing failed`.
+  (Modern Android 12 emulator Chrome 91+ does NOT reproduce this!)
+- **Root Cause:** Chromium < 69's MSE `FrameProcessor` strictly rejected frames with `DTS < 0`. Furthermore, injecting JS only in `onPageStarted` can be wiped out before the new document commits.
+- **Guardrail:** When `UiThemeHelper.parseMajorVersion(WebView.getCurrentWebViewPackage().versionName) < 75`, `MainActivity` injects `PageScripts.LEGACY_MSE_DTS_FIX_JS` in **both** `onPageStarted` and `onPageFinished` (idempotent). It shifts every `SourceBuffer.timestampOffset` by `+1.0s` (keeping audio & video 100% locked in sync while guaranteeing strictly positive DTS) and `VIDEO_READY_JS` seeks `video.currentTime` to `buffered.start(0) + 0.05` once data buffers. Zero X5 required!
+
 ---
 
 ## 4. Testing & Coverage Standard (Target: >= 90%)

@@ -169,6 +169,7 @@ public class MainActivity extends AppCompatActivity {
     private StreamSource activeFallbackSource;
     private int nativeRefreshRetries = 0;
     private boolean pausedInBackground = false;
+    private boolean legacyChromiumMse = false;
     private String webCoreLabel = "系统 WebView";
     Runnable exitProcessAction = () -> System.exit(0);
 
@@ -326,11 +327,13 @@ public class MainActivity extends AppCompatActivity {
             }
         }
 
-        // 读取系统 WebView 版本（完全移除 X5 内核）
+        // 读取系统 WebView 版本（完全移除 X5 内核；Chromium < 75 开启负 DTS 兼容补丁）
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             PackageInfo pkgInfo = WebView.getCurrentWebViewPackage();
             if (pkgInfo != null) {
                 webCoreLabel = "系统 WebView " + pkgInfo.versionName;
+                int major = UiThemeHelper.parseMajorVersion(pkgInfo.versionName);
+                legacyChromiumMse = major > 0 && major < 75;
             }
         }
         CoreText.setText(enableNativePlayer ? "原生 ExoPlayer（硬件直出）" : webCoreLabel);
@@ -463,6 +466,9 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView wv, String url, Bitmap favicon) {
                 if (!Objects.equals(url, "about:blank")) {
+                    if (legacyChromiumMse) {
+                        wv.evaluateJavascript(PageScripts.LEGACY_MSE_DTS_FIX_JS, value -> { });
+                    }
                     wv.evaluateJavascript(PageScripts.PAGE_CLEANUP_JS, value -> { });
                 }
                 super.onPageStarted(wv, url, favicon);
@@ -477,6 +483,9 @@ public class MainActivity extends AppCompatActivity {
                     return;
                 }
                 final int fin = webView1Index;
+                if (legacyChromiumMse) {
+                    wv.evaluateJavascript(PageScripts.LEGACY_MSE_DTS_FIX_JS, null);
+                }
                 wv.evaluateJavascript(PageScripts.finAssignment(fin), null);
                 wv.evaluateJavascript(PageScripts.VIDEO_READY_JS, value -> { });
             }

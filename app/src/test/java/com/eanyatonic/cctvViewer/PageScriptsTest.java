@@ -10,6 +10,7 @@ public class PageScriptsTest {
     @Test
     public void scriptsContainExpectedHooksAndOptimizations() {
         assertEquals("window.__fin=5;", PageScripts.finAssignment(5));
+        assertTrue(PageScripts.LEGACY_MSE_DTS_FIX_JS.contains("timestampOffset"));
         assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("cctv.com"));
         assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("yangshipin.cn"));
         assertTrue(PageScripts.PAGE_CLEANUP_JS.contains("animation:none!important"));
