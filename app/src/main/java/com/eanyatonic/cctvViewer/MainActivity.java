@@ -1467,17 +1467,21 @@ public class MainActivity extends AppCompatActivity {
         nativeRefreshRetries = 0;
         activeFallbackSource = null;
         playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
-        loadLiveUrlInternal(false);
+        loadLiveUrlInternal(false, true);
     }
 
     private void loadLiveUrlInternal(boolean forceWebView) {
+        loadLiveUrlInternal(forceWebView, false);
+    }
+
+    private void loadLiveUrlInternal(boolean forceWebView, boolean allowHotSwitch) {
         if (activityDestroyed) {
             return;
         }
         ChannelCatalog.Channel ch = ChannelCatalog.get(currentLiveIndex);
         if (ch != null) {
             playbackWatchdog.onChannelLoadStarted(SystemClock.elapsedRealtime());
-            loadGeneration.incrementAndGet();
+            final int gen = loadGeneration.incrementAndGet();
             sniffedForGeneration.set(false);
             skipNativeForCurrentLoad = forceWebView;
             clearCustomFullscreenView();
@@ -1507,8 +1511,27 @@ public class MainActivity extends AppCompatActivity {
             WebView wv = webView1;
             resumeSnifferWebView(wv);
             String targetUrl = source.buildUrl(ch);
-            currentPageUrl = targetUrl != null ? targetUrl : "";
+            String nextUrl = targetUrl != null ? targetUrl : "";
+            boolean canHotSwitch = allowHotSwitch
+                    && !webViewPaused
+                    && source == StreamSource.YANGSHIPIN
+                    && ch.yspPid != null
+                    && currentPageUrl.contains("yangshipin.cn/tv/home")
+                    && !nextUrl.equals(currentPageUrl);
+            currentPageUrl = nextUrl;
             wv.setVisibility(View.VISIBLE);
+            if (canHotSwitch) {
+                wv.evaluateJavascript(PageScripts.yspHotSwitchJs(ch.yspPid, currentLiveIndex), result -> {
+                    if (activityDestroyed || gen != loadGeneration.get()) {
+                        return;
+                    }
+                    if (!"\"ok\"".equals(result)) {
+                        wv.setInitialScale(getMinimumScale());
+                        wv.loadUrl(nextUrl);
+                    }
+                });
+                return;
+            }
             wv.setInitialScale(getMinimumScale());
             wv.loadUrl(currentPageUrl);
         }
@@ -1617,7 +1640,7 @@ public class MainActivity extends AppCompatActivity {
         epgOverlay.setVisibility(View.GONE);
         handler.removeCallbacks(hideOverlayRunnable);
         handler.removeCallbacks(pendingLoadRunnable);
-        handler.postDelayed(pendingLoadRunnable, 300);
+        handler.postDelayed(pendingLoadRunnable, 180);
     }
 
     class VideoBridge {

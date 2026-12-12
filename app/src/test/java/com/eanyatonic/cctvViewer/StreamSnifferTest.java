@@ -48,6 +48,9 @@ public class StreamSnifferTest {
         assertTrue(StreamSniffer.shouldBlock("https://umeng.com/sdk.js"));
         assertTrue(StreamSniffer.shouldBlock("https://o.alicdn.com/QTSDK/quicktracking-sdk/qt_web.umd.js"));
         assertTrue(StreamSniffer.shouldBlock("https://ydh5.yangshipin.cn/brochure/bannerYsw/"));
+        assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-share/cctvh5-share.min.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-callapp/cctvh5-callapp.min.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-jsbridge/cctvh5-jsbridge.min.js"));
 
         // xuexi.cn exception
         assertTrue(StreamSniffer.shouldBlock("https://mediadata.xuexi.cn/log?x=1"));

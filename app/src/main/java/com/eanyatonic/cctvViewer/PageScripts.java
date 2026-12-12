@@ -15,6 +15,68 @@ public final class PageScripts {
     }
 
     /**
+     * Hot-switches channels inside Yangshipin's already-loaded Vue SPA via {@code TVA.changeTV},
+     * avoiding full page reloads and WASM recompilation (2x+ faster channel zapping).
+     * Returns {@code "ok"} if hot switch was initiated, or {@code "fallback"} to trigger full loadUrl.
+     */
+    public static String yspHotSwitchJs(String pid, int fin) {
+        String safePid = pid == null ? "" : pid.replace("'", "");
+        return "(function(){"
+                + "try{"
+                + "var app=document.querySelector('#app');"
+                + "var root=app&&app.__vue__;"
+                + "if(!root)return 'fallback';"
+                + "var tva=null;"
+                + "function walk(vm){if(!vm||tva)return;"
+                + "if(vm.$options&&vm.$options.methods&&vm.$options.methods.changeTV){tva=vm;return;}"
+                + "var ch=vm.$children||[];for(var i=0;i<ch.length;i++)walk(ch[i]);}"
+                + "walk(root);"
+                + "if(!tva||!Array.isArray(tva.tvTabs))return 'fallback';"
+                + "var target=null;"
+                + "for(var i=0;i<tva.tvTabs.length&&!target;i++){"
+                + "var arr=tva.tvTabs[i]||[];"
+                + "for(var j=0;j<arr.length;j++){"
+                + "if(arr[j]&&String(arr[j].pid)==='" + safePid + "'){target=arr[j];break;}"
+                + "}}"
+                + "if(!target)return 'fallback';"
+                + "var oldV=document.querySelector('video');"
+                + "var oldSrc=oldV?oldV.src:'';"
+                + "window.__fin=" + fin + ";"
+                + "tva.changeTV(target);"
+                + "if(window.__hotSwitchTimer)clearInterval(window.__hotSwitchTimer);"
+                + "var t0=Date.now();var done=false;"
+                + "function finish(v,hasReal){"
+                + "if(done)return;done=true;"
+                + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
+                + "if(hasReal&&v){"
+                + "try{v.muted=false;v.volume=1;"
+                + "v.style.setProperty('position','fixed','important');"
+                + "v.style.setProperty('top','0','important');"
+                + "v.style.setProperty('left','0','important');"
+                + "v.style.setProperty('width','100vw','important');"
+                + "v.style.setProperty('height','100vh','important');"
+                + "v.style.setProperty('object-fit','contain','important');"
+                + "v.style.setProperty('background','#000','important');"
+                + "v.style.setProperty('z-index','2147483647','important');"
+                + "if(!v.__cctvHooked){v.__cctvHooked=true;"
+                + "['error','ended'].forEach(function(ev){v.addEventListener(ev,function(){"
+                + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__fin),ev);}catch(e){}"
+                + "});});}"
+                + "}catch(e){}}"
+                + "try{if(window.CctvBridge)window.CctvBridge.onVideoReady(String(window.__fin));}catch(e){}"
+                + "}"
+                + "window.__hotSwitchTimer=setInterval(function(){"
+                + "var v=document.querySelector('video');"
+                + "var changed=v&&v.src&&v.src!==oldSrc;"
+                + "if(changed&&v.videoWidth>0&&v.currentTime>0&&!v.paused&&v.readyState>=1){finish(v,true);return;}"
+                + "if(Date.now()-t0>9000){finish(v,!!(v&&v.videoWidth>0));}"
+                + "},150);"
+                + "return 'ok';"
+                + "}catch(e){return 'fallback';}"
+                + "})();";
+    }
+
+    /**
      * MSE compatibility shim for Chromium WebView &lt; 75 (e.g. Sony BRAVIA Android 9 Chrome 66):
      * old Chromium FrameProcessor rejects fMP4 B-frame segments whose initial DTS is slightly
      * negative (e.g. -20ms). Shifting SourceBuffer.timestampOffset by +0.1s (100ms) keeps
@@ -277,7 +339,7 @@ public final class PageScripts {
                                 if (!signaled) signal(document.querySelector('video'), false);
                                 return;
                             }
-                            setTimeout(tick, 500);
+                            setTimeout(tick, 150);
                         })();
                     })();
                     """;

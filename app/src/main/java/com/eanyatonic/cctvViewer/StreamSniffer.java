@@ -114,7 +114,10 @@ public final class StreamSniffer {
                 || lower.contains("umeng.com")
                 || lower.contains("quicktracking")
                 || lower.contains("o.alicdn.com/qtsdk")
-                || lower.contains("ydh5.yangshipin.cn/brochure")) {
+                || lower.contains("ydh5.yangshipin.cn/brochure")
+                || lower.contains("cctvh5-share")
+                || lower.contains("cctvh5-callapp")
+                || lower.contains("cctvh5-jsbridge")) {
             return true;
         }
 

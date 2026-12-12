@@ -19,5 +19,10 @@ public class PageScriptsTest {
         assertTrue(PageScripts.YSP_TOGGLE_PLAY_JS.contains("querySelector('video')"));
         assertTrue(PageScripts.CCTV_FULLSCREEN_JS.contains("player_pagefullscreen_yes_player"));
         assertTrue(PageScripts.YSP_FULLSCREEN_JS.contains("videoFull"));
+        String hot = PageScripts.yspHotSwitchJs("600001800", 1);
+        assertTrue(hot.contains("changeTV"));
+        assertTrue(hot.contains("600001800"));
+        assertTrue(hot.contains("window.__fin=1;"));
+        assertTrue(PageScripts.yspHotSwitchJs(null, 0).contains("''"));
     }
 }
