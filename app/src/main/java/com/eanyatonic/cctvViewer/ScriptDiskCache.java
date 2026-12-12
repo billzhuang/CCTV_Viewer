@@ -63,7 +63,6 @@ public final class ScriptDiskCache {
     private final Clock clock;
     private final ExecutorService refreshExecutor;
     private final Set<String> refreshingKeys = Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private final ConcurrentHashMap<String, Object> keyLocks = new ConcurrentHashMap<>();
 
     public ScriptDiskCache(File baseCacheDir) {
         this(baseCacheDir, ScriptDiskCache::defaultDownloadToFile, System::currentTimeMillis,
@@ -92,8 +91,12 @@ public final class ScriptDiskCache {
 
     /**
      * Intercepts allowlisted CCTV player scripts on WebView's IO thread.
-     * Returns {@code null} for non-allowlisted URLs or if caching fails so WebView
-     * falls back cleanly to its built-in network loader.
+     *
+     * <p>Never blocks {@code shouldInterceptRequest} with synchronous network I/O:
+     * on cache hit serves directly from flash (triggering async refresh if stale),
+     * and on cache miss schedules an async background download while immediately
+     * returning {@code null} so Chromium's native HTTP stack loads the first visit
+     * without starving WebView's IO thread.
      */
     public WebResourceResponse intercept(String url, WebResourceRequest request) {
         String key = cacheKeyFor(url);
@@ -110,18 +113,21 @@ public final class ScriptDiskCache {
             return fileResponse(target, origin);
         }
 
-        Object newLock = new Object();
-        Object existing = keyLocks.putIfAbsent(key, newLock);
-        Object lock = existing != null ? existing : newLock;
-        synchronized (lock) {
-            if (isValidCacheFile(target)) {
-                return fileResponse(target, origin);
-            }
-            if (fetchAtomically(url, target) && isValidCacheFile(target)) {
-                return fileResponse(target, origin);
-            }
-        }
+        scheduleBackgroundRefresh(url, key, target);
         return null;
+    }
+
+    public void invalidateAll() {
+        if (cacheDir == null || !cacheDir.isDirectory()) {
+            return;
+        }
+        File[] files = cacheDir.listFiles();
+        if (files == null) {
+            return;
+        }
+        for (File f : files) {
+            deleteQuietly(f);
+        }
     }
 
     public void shutdown() {

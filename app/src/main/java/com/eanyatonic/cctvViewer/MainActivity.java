@@ -72,7 +72,8 @@ public class MainActivity extends AppCompatActivity {
     private boolean doubleBackToExitPressedOnce = false;
 
     private StringBuilder digitBuffer = new StringBuilder(); // 用于缓存按下的数字键
-    private static final long DIGIT_TIMEOUT = 3000; // 超时时间（毫秒）
+    private static final long DIGIT_TIMEOUT = 1800; // 超时时间（毫秒）
+    private final Runnable numericInputRunnable = this::handleNumericInput;
 
     private TextView inputTextView; // 用于显示正在输入的数字的 TextView
 
@@ -651,7 +652,10 @@ public class MainActivity extends AppCompatActivity {
                     // 中间键,执行按钮操作
                     switch (menuOverlaySelectedIndex) {
                         case 1:
-                            // 刷新页面 / 重新嗅探流
+                            // 刷新页面 / 重新嗅探流（央视网手动刷新同步清脚本缓存）
+                            if (activeSource(currentLiveIndex) == StreamSource.CCTV && scriptDiskCache != null) {
+                                scriptDiskCache.invalidateAll();
+                            }
                             if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
                                 loadLiveUrl();
                             } else {
@@ -933,15 +937,15 @@ public class MainActivity extends AppCompatActivity {
                 showMenuOverlay();
 
                 return true; // 返回 true 表示事件已处理，不传递给 WebView
-            } else if ((event.getKeyCode() >= KeyEvent.KEYCODE_0 && event.getKeyCode() <= KeyEvent.KEYCODE_9)
-                    && !isChanging) {
+            } else if (event.getKeyCode() >= KeyEvent.KEYCODE_0 && event.getKeyCode() <= KeyEvent.KEYCODE_9) {
                 int numericKey = event.getKeyCode() - KeyEvent.KEYCODE_0;
 
-                // 将按下的数字键追加到缓冲区
+                // 将按下的数字键追加到缓冲区（加载遮罩期间也可随时直接数字换台）
                 digitBuffer.append(numericKey);
 
-                // 使用 Handler 来在超时后处理输入的数字
-                handler.postDelayed(() -> handleNumericInput(), DIGIT_TIMEOUT);
+                // 重置防抖计时器，避免连续输入多位数字时重复触发
+                handler.removeCallbacks(numericInputRunnable);
+                handler.postDelayed(numericInputRunnable, DIGIT_TIMEOUT);
 
                 // 更新显示正在输入的数字的 TextView
                 updateInputTextView();
@@ -1698,6 +1702,23 @@ public class MainActivity extends AppCompatActivity {
         }
 
         @android.webkit.JavascriptInterface
+        public void onHotSwitchFallback(String fin) {
+            final int f;
+            try {
+                f = Integer.parseInt(fin);
+            } catch (Exception e) {
+                return;
+            }
+            handler.post(() -> {
+                if (activityDestroyed || switchPending || f != currentLiveIndex || f != webView1Index) {
+                    return;
+                }
+                Log.w(TAG, "Hot-switch did not switch stream, falling back to full loadUrl ch=" + f);
+                loadLiveUrlInternal(false, false);
+            });
+        }
+
+        @android.webkit.JavascriptInterface
         public void onStreamStalled(String fin, String reason) {
             final int f;
             try {
@@ -1745,6 +1766,9 @@ public class MainActivity extends AppCompatActivity {
             }
             Log.w(TAG, "Stream expired/stalled (" + reason + "), auto-refreshing ch="
                     + currentLiveIndex + " recovery#" + playbackWatchdog.getConsecutiveRecoveries());
+            if (current == StreamSource.CCTV && scriptDiskCache != null) {
+                scriptDiskCache.invalidateAll();
+            }
             Toast.makeText(this, "直播流已过期，正在自动刷新…", Toast.LENGTH_SHORT).show();
             loadLiveUrlInternal(false);
         }
@@ -1927,6 +1951,7 @@ public class MainActivity extends AppCompatActivity {
         // 移除未执行的定时/轮询任务，避免持有 Activity
         handler.removeCallbacks(hideOverlayRunnable);
         handler.removeCallbacks(pendingLoadRunnable);
+        handler.removeCallbacks(numericInputRunnable);
         handler.removeCallbacks(silentWatchdogRunnable);
         if (epgRepo != null) {
             epgRepo.shutdown();

@@ -97,9 +97,15 @@ public class ScriptDiskCacheTest {
             // Non-allowlisted URL passes through
             assertNull(cache.intercept("https://tv.cctv.com/live/cctv3/", null));
 
-            // First call: cache miss -> fetches v1 and serves with CORS
+            // First call: cache miss -> returns null immediately (non-blocking) & caches v1 asynchronously
             WebResourceRequest req = mock(WebResourceRequest.class);
             when(req.getRequestHeaders()).thenReturn(Collections.singletonMap("Origin", "https://tv.cctv.com"));
+            assertNull(cache.intercept(WORKER_URL, req));
+            exec.submit(() -> { }).get();
+            assertEquals(1, fetches.get());
+
+            // Second call within TTL: cache hit -> serves v1 from disk with CORS, no network fetch
+            clock.addAndGet(1000L);
             WebResourceResponse r1 = cache.intercept(WORKER_URL, req);
             assertNotNull(r1);
             assertEquals(200, r1.getStatusCode());
@@ -108,8 +114,6 @@ public class ScriptDiskCacheTest {
             assertTrue(readAll(r1.getData()).startsWith("//v1"));
             assertEquals(1, fetches.get());
 
-            // Second call within TTL: cache hit -> no network fetch
-            clock.addAndGet(1000L);
             WebResourceResponse r2 = cache.intercept(WORKER_URL, null);
             assertNotNull(r2);
             assertEquals("*", r2.getResponseHeaders().get("Access-Control-Allow-Origin"));
@@ -130,6 +134,15 @@ public class ScriptDiskCacheTest {
             WebResourceResponse r4 = cache.intercept(WORKER_URL, null);
             assertNotNull(r4);
             assertTrue(readAll(r4.getData()).startsWith("//v2"));
+
+            // invalidateAll removes cached files so next call returns null & caches v3 in background
+            cache.invalidateAll();
+            assertNull(cache.intercept(WORKER_URL, null));
+            exec.submit(() -> { }).get();
+            assertEquals(3, fetches.get());
+            WebResourceResponse r5 = cache.intercept(WORKER_URL, null);
+            assertNotNull(r5);
+            assertTrue(readAll(r5.getData()).startsWith("//v3"));
         } finally {
             cache.shutdown();
         }
@@ -142,32 +155,43 @@ public class ScriptDiskCacheTest {
         nullDirCache.shutdown();
 
         File baseDir = tempFolder.newFolder("failcache");
-        // Fetcher throws IOException
-        ScriptDiskCache throwingCache = new ScriptDiskCache(
-                baseDir,
-                (url, dest) -> {
-                    throw new IOException("offline");
-                },
-                () -> 1000L,
-                null);
-        assertNull(throwingCache.intercept(WORKER_URL, null));
+        ExecutorService exec = Executors.newSingleThreadExecutor();
+        try {
+            // Fetcher throws IOException
+            ScriptDiskCache throwingCache = new ScriptDiskCache(
+                    baseDir,
+                    (url, dest) -> {
+                        throw new IOException("offline");
+                    },
+                    () -> 1000L,
+                    exec);
+            assertNull(throwingCache.intercept(WORKER_URL, null));
+            exec.submit(() -> { }).get();
+            assertNull(throwingCache.intercept(WORKER_URL, null));
 
-        // Fetcher writes truncated (< MIN_VALID_BYTES) file
-        ScriptDiskCache tinyCache = new ScriptDiskCache(
-                baseDir,
-                (url, dest) -> {
-                    try (FileOutputStream fos = new FileOutputStream(dest)) {
-                        fos.write("short".getBytes(StandardCharsets.UTF_8));
-                    }
-                    return true;
-                },
-                () -> 1000L,
-                null);
-        assertNull(tinyCache.intercept(CONTROLS_URL, null));
+            // Fetcher writes truncated (< MIN_VALID_BYTES) file
+            ScriptDiskCache tinyCache = new ScriptDiskCache(
+                    baseDir,
+                    (url, dest) -> {
+                        try (FileOutputStream fos = new FileOutputStream(dest)) {
+                            fos.write("short".getBytes(StandardCharsets.UTF_8));
+                        }
+                        return true;
+                    },
+                    () -> 1000L,
+                    exec);
+            assertNull(tinyCache.intercept(CONTROLS_URL, null));
+            exec.submit(() -> { }).get();
+            assertNull(tinyCache.intercept(CONTROLS_URL, null));
 
-        // Fetcher returns false
-        ScriptDiskCache falseCache = new ScriptDiskCache(baseDir, (url, dest) -> false, () -> 1000L, null);
-        assertNull(falseCache.intercept(CONTROLS_URL, null));
+            // Fetcher returns false
+            ScriptDiskCache falseCache = new ScriptDiskCache(baseDir, (url, dest) -> false, () -> 1000L, exec);
+            assertNull(falseCache.intercept(CONTROLS_URL, null));
+            exec.submit(() -> { }).get();
+            assertNull(falseCache.intercept(CONTROLS_URL, null));
+        } finally {
+            exec.shutdownNow();
+        }
     }
 
     @Test

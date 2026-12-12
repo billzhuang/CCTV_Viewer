@@ -124,6 +124,10 @@ public class MainActivityTest {
         MainActivity.VideoBridge bridge = activity.new VideoBridge();
         bridge.onVideoReady("not-a-number");
         bridge.onVideoReady("999");
+        bridge.onHotSwitchFallback("bad");
+        bridge.onHotSwitchFallback("999");
+        bridge.onHotSwitchFallback("0");
+        ShadowLooper.idleMainLooper();
         bridge.onVideoReady("0");
         ShadowLooper.idleMainLooper();
         assertEquals(View.GONE, activity.findViewById(R.id.loadingOverlay).getVisibility());

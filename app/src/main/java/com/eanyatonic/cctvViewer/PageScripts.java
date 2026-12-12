@@ -42,11 +42,13 @@ public final class PageScripts {
                 + "var oldV=document.querySelector('video');"
                 + "var oldSrc=oldV?oldV.src:'';"
                 + "window.__fin=" + fin + ";"
+                + "window.__hotSwitching=true;"
                 + "tva.changeTV(target);"
                 + "if(window.__hotSwitchTimer)clearInterval(window.__hotSwitchTimer);"
                 + "var t0=Date.now();var done=false;"
                 + "function finish(v,hasReal){"
                 + "if(done)return;done=true;"
+                + "window.__hotSwitching=false;"
                 + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
                 + "if(hasReal&&v){"
                 + "try{v.muted=false;v.volume=1;"
@@ -60,6 +62,7 @@ public final class PageScripts {
                 + "v.style.setProperty('z-index','2147483647','important');"
                 + "if(!v.__cctvHooked){v.__cctvHooked=true;"
                 + "['error','ended'].forEach(function(ev){v.addEventListener(ev,function(){"
+                + "if(window.__hotSwitching)return;"
                 + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__fin),ev);}catch(e){}"
                 + "});});}"
                 + "}catch(e){}}"
@@ -69,7 +72,14 @@ public final class PageScripts {
                 + "var v=document.querySelector('video');"
                 + "var changed=v&&v.src&&v.src!==oldSrc;"
                 + "if(changed&&v.videoWidth>0&&v.currentTime>0&&!v.paused&&v.readyState>=1){finish(v,true);return;}"
-                + "if(Date.now()-t0>9000){finish(v,!!(v&&v.videoWidth>0));}"
+                + "var elapsed=Date.now()-t0;"
+                + "if(!changed&&elapsed>6000){"
+                + "if(done)return;done=true;"
+                + "window.__hotSwitching=false;"
+                + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
+                + "try{if(window.CctvBridge)window.CctvBridge.onHotSwitchFallback(String(window.__fin));}catch(e){}"
+                + "return;}"
+                + "if(elapsed>12000){finish(v,!!(v&&v.videoWidth>0));}"
                 + "},150);"
                 + "return 'ok';"
                 + "}catch(e){return 'fallback';}"
@@ -121,69 +131,18 @@ public final class PageScripts {
 
     public static final String PAGE_CLEANUP_JS =
             """
-                    // 事件驱动清理央视网/央视频冗余节点与动画，降低 WebView 渲染负载
-                    if (location.hostname.indexOf('cctv.com') >= 0 && !window.__fastLoadingActive) {
-                        window.__fastLoadingActive = true;
+                    // 仅注入轻量 CSS 禁用动画与页面冗余布局，绝不在解析期清空 DOM 节点（避免误删央视网播放器容器）
+                    if (location.hostname.indexOf('cctv.com') >= 0 && !window.__cctvOptimized) {
+                        window.__cctvOptimized = true;
                         try {
                             var cctvSt = document.createElement('style');
                             cctvSt.id = '__tv_cctv_opt_style';
                             cctvSt.textContent = '*,*::before,*::after{animation:none!important;'
                                 + 'transition:none!important;box-shadow:none!important;}'
+                                + '.newmap,.newtopbz,.newtopbzTV{display:none!important;}'
                                 + 'body,html{background:#000!important;overflow:hidden!important;}';
                             (document.head || document.documentElement).appendChild(cctvSt);
                         } catch (e) {}
-                        var scriptKeywords = ['login', 'daohang', 'grey'];
-                        var classNames = ['newmap', 'newtopbz', 'newtopbzTV', 'column_wrapper'];
-                        function cleanScripts(root) {
-                            var list = root.tagName === 'SCRIPT'
-                                ? [root]
-                                : (root.querySelectorAll ? root.querySelectorAll('script') : []);
-                            for (var i = 0; i < list.length; i++) {
-                                var s = list[i];
-                                try {
-                                    if (s.src && scriptKeywords.some(function (k) { return s.src.indexOf(k) >= 0; })) {
-                                        s.src = '';
-                                    }
-                                } catch (e) {}
-                            }
-                        }
-                        function cleanDivs(root) {
-                            var divs = [];
-                            if (root.tagName === 'DIV') divs.push(root);
-                            if (root.querySelectorAll) {
-                                for (var c = 0; c < classNames.length; c++) {
-                                    var found = root.querySelectorAll('.' + classNames[c]);
-                                    for (var j = 0; j < found.length; j++) divs.push(found[j]);
-                                }
-                            }
-                            for (var d = 0; d < divs.length; d++) {
-                                try { divs[d].innerHTML = ''; } catch (e) {}
-                            }
-                        }
-                        cleanScripts(document);
-                        cleanDivs(document);
-                        var mo = new MutationObserver(function (muts) {
-                            for (var m = 0; m < muts.length; m++) {
-                                var added = muts[m].addedNodes || [];
-                                for (var n = 0; n < added.length; n++) {
-                                    var node = added[n];
-                                    if (node && node.nodeType === 1) {
-                                        cleanScripts(node);
-                                        cleanDivs(node);
-                                    }
-                                }
-                            }
-                            if (document.querySelector('#player_pagefullscreen_yes_player')
-                                    || document.querySelector('.videoFull')) {
-                                try { mo.disconnect(); } catch (e) {}
-                                window.__fastLoadingActive = false;
-                            }
-                        });
-                        try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
-                        setTimeout(function () {
-                            try { mo.disconnect(); } catch (e) {}
-                            window.__fastLoadingActive = false;
-                        }, 10000);
                     } else if (location.hostname.indexOf('yangshipin.cn') >= 0 && !window.__yspOptimized) {
                         window.__yspOptimized = true;
                         try {
@@ -312,6 +271,7 @@ public final class PageScripts {
                                 });
                             ['error', 'ended'].forEach(function (ev) {
                                 v.addEventListener(ev, function () {
+                                    if (window.__hotSwitching) return;
                                     try {
                                         if (window.CctvBridge) {
                                             window.CctvBridge.onStreamStalled(String(window.__fin), ev);
