@@ -92,10 +92,17 @@ public final class PlaybackWatchdog {
         if (hasError || ended) {
             return triggerReloadIfAllowed(nowMs);
         }
-        if (mediaTimeSec > 0.0 && (lastMediaTimeSec < 0.0 || mediaTimeSec > lastMediaTimeSec + 0.05)) {
-            lastMediaTimeSec = mediaTimeSec;
-            recordProgress(nowMs);
-            return Action.NONE;
+        if (mediaTimeSec > 0.0) {
+            if (lastMediaTimeSec < 0.0 || mediaTimeSec > lastMediaTimeSec + 0.05) {
+                lastMediaTimeSec = mediaTimeSec;
+                recordProgress(nowMs);
+                return Action.NONE;
+            }
+            // Re-baseline after SPA hot-switch or MSE live-edge timeline reset (e.g. 883s -> 4s)
+            // without resetting lastProgressWallMs, so the next beat must advance to prove health.
+            if (mediaTimeSec < lastMediaTimeSec - 1.0) {
+                lastMediaTimeSec = mediaTimeSec;
+            }
         }
         if (lastProgressWallMs == 0L) {
             lastProgressWallMs = nowMs;

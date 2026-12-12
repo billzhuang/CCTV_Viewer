@@ -41,13 +41,14 @@ public final class PageScripts {
                 + "if(!target)return 'fallback';"
                 + "var oldV=document.querySelector('video');"
                 + "var oldSrc=oldV?oldV.src:'';"
-                + "window.__gen=" + gen + ";"
                 + "window.__hotSwitching=true;"
+                + "window.__gen=" + gen + ";"
                 + "tva.changeTV(target);"
                 + "if(window.__hotSwitchTimer)clearInterval(window.__hotSwitchTimer);"
                 + "var t0=Date.now();var done=false;"
                 + "function finish(v,hasReal){"
                 + "if(done)return;done=true;"
+                + "if(v)window.__tvActiveVideo=v;"
                 + "window.__hotSwitching=false;"
                 + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
                 + "if(hasReal&&v){"
@@ -69,7 +70,9 @@ public final class PageScripts {
                 + "try{if(window.CctvBridge)window.CctvBridge.onVideoReady(String(window.__gen));}catch(e){}"
                 + "}"
                 + "window.__hotSwitchTimer=setInterval(function(){"
-                + "var v=document.querySelector('video');"
+                + "var vs=document.querySelectorAll('video');var v=null;"
+                + "for(var i=0;i<vs.length;i++){if(vs[i].src&&vs[i].src!==oldSrc){v=vs[i];break;}}"
+                + "if(!v)v=vs[0]||null;"
                 + "var changed=v&&v.src&&v.src!==oldSrc;"
                 + "if(changed&&v.videoWidth>0&&v.currentTime>0&&!v.paused&&v.readyState>=1){finish(v,true);return;}"
                 + "var elapsed=Date.now()-t0;"
@@ -202,15 +205,28 @@ public final class PageScripts {
                                 v.style.setProperty('z-index', '2147483647', 'important');
                             } catch (e) {}
                         }
+                        function findActiveVideo() {
+                            var cur = window.__tvActiveVideo || activeVideo;
+                            if (cur && cur.isConnected && cur.videoWidth > 0 && !cur.paused) {
+                                return cur;
+                            }
+                            var vs = document.querySelectorAll('video');
+                            var fallback = null;
+                            for (var i = 0; i < vs.length; i++) {
+                                if (vs[i].videoWidth > 0 && !vs[i].paused) return vs[i];
+                                if (!fallback) fallback = vs[i];
+                            }
+                            return fallback;
+                        }
                         function startHealthMonitor() {
                             if (window.__tvHealthTimer) {
                                 clearInterval(window.__tvHealthTimer);
                             }
                             window.__tvHealthTimer = setInterval(function () {
                                 try {
-                                    if (!activeVideo || !activeVideo.isConnected) {
-                                        activeVideo = document.querySelector('video');
-                                    }
+                                    if (window.__hotSwitching) return;
+                                    activeVideo = findActiveVideo();
+                                    window.__tvActiveVideo = activeVideo;
                                     if (!window.CctvBridge) return;
                                     if (!activeVideo) {
                                         window.CctvBridge.onPlaybackHeartbeat(

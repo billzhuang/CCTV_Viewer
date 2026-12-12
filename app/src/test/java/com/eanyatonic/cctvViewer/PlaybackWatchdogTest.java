@@ -96,4 +96,32 @@ public class PlaybackWatchdogTest {
         PlaybackWatchdog exp = new PlaybackWatchdog();
         assertEquals(PlaybackWatchdog.Action.RELOAD_STREAM, exp.onExplicitStall(50_000L));
     }
+
+    @Test
+    public void rebaselinesAfterTimelineResetWithoutMaskingRealStalls() {
+        PlaybackWatchdog wd = new PlaybackWatchdog();
+        long t = 10_000L;
+        wd.onManualChannelChange(t);
+
+        // Stale pre-switch or pre-reset media time (e.g. 883s from previous channel)
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(883.0, false, false, false, t + 1_000L));
+
+        // New stream starts at 4.0s -> re-baselines lastMediaTimeSec without false stall
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(4.0, false, false, false, t + 6_000L));
+        // Subsequent forward beats prove healthy playback well beyond STALL_TIMEOUT_MS
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(9.0, false, false, false, t + 11_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(14.0, false, false, false, t + 16_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(19.0, false, false, false, t + 21_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(24.0, false, false, false, t + 26_000L));
+        assertEquals(0, wd.getConsecutiveRecoveries());
+
+        // Repeated backward resets without forward progress must still time out after STALL_TIMEOUT_MS
+        PlaybackWatchdog loop = new PlaybackWatchdog();
+        loop.onManualChannelChange(t);
+        assertEquals(PlaybackWatchdog.Action.NONE, loop.onHeartbeat(100.0, false, false, false, t + 1_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, loop.onHeartbeat(50.0, false, false, false, t + 6_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, loop.onHeartbeat(20.0, false, false, false, t + 11_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, loop.onHeartbeat(5.0, false, false, false, t + 16_000L));
+        assertEquals(PlaybackWatchdog.Action.RELOAD_STREAM, loop.onHeartbeat(1.0, false, false, false, t + 22_000L));
+    }
 }
