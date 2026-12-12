@@ -171,6 +171,7 @@ public class MainActivity extends AppCompatActivity {
     private boolean pausedInBackground = false;
     private boolean legacyChromiumMse = false;
     private String webCoreLabel = "系统 WebView";
+    private ScriptDiskCache scriptDiskCache;
     Runnable exitProcessAction = () -> System.exit(0);
 
     static EpgRepository testEpgRepositoryOverride = null;
@@ -338,6 +339,7 @@ public class MainActivity extends AppCompatActivity {
         }
         CoreText.setText(enableNativePlayer ? "原生 ExoPlayer（硬件直出）" : webCoreLabel);
 
+        scriptDiskCache = new ScriptDiskCache(getCacheDir());
         configureWebView(webView1);
 
         // 仅 debug 构建开启 WebView 远程调试
@@ -538,6 +540,12 @@ public class MainActivity extends AppCompatActivity {
         }
         if (StreamSniffer.shouldBlock(url)) {
             return StreamSniffer.blockedResponseFor(url, request);
+        }
+        if (scriptDiskCache != null) {
+            WebResourceResponse cachedScript = scriptDiskCache.intercept(url, request);
+            if (cachedScript != null) {
+                return cachedScript;
+            }
         }
         if (enableNativePlayer && !skipNativeForCurrentLoad) {
             if (sniffedForGeneration.get() && StreamSniffer.isMediaSegment(url)) {
@@ -1923,6 +1931,10 @@ public class MainActivity extends AppCompatActivity {
         if (epgRepo != null) {
             epgRepo.shutdown();
             epgRepo = null;
+        }
+        if (scriptDiskCache != null) {
+            scriptDiskCache.shutdown();
+            scriptDiskCache = null;
         }
         // 释放 WebView：移出视图树 + 销毁
         ViewGroup webContainer = findViewById(R.id.webViewContainer);

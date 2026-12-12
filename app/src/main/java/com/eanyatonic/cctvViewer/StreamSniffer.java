@@ -36,9 +36,11 @@ public final class StreamSniffer {
 
     public static WebResourceResponse blockedResponseFor(String url, WebResourceRequest request) {
         boolean isJsonApi = isTelemetryApi(url);
+        boolean isJs = stripQuery(url == null ? "" : url.toLowerCase(Locale.US)).endsWith(".js");
         String origin = extractOriginHeader(request != null ? request.getRequestHeaders() : null);
+        String mime = isJsonApi ? "application/json" : (isJs ? "application/javascript" : "text/plain");
         return corsOkResponse(
-                isJsonApi ? "application/json" : "text/plain",
+                mime,
                 isJsonApi ? EMPTY_JSON_BYTES : EMPTY_BYTES,
                 origin);
     }
@@ -117,7 +119,19 @@ public final class StreamSniffer {
                 || lower.contains("ydh5.yangshipin.cn/brochure")
                 || lower.contains("cctvh5-share")
                 || lower.contains("cctvh5-callapp")
-                || lower.contains("cctvh5-jsbridge")) {
+                || lower.contains("cctvh5-jsbridge")
+                || lower.contains("2019whitetop/")
+                || lower.contains("2019dlbhyjs/")
+                || lower.contains("/pc_nav/")
+                || lower.contains("/mapjs/")
+                || lower.contains("dianshibao.js")
+                || lower.contains("top2023newindex.js")
+                || lower.contains("daohang211126.js")
+                || lower.contains("gray20221130.js")
+                || lower.contains("md5login.js")
+                || lower.contains("mylogin.js")
+                || lower.contains("hlsp2p.js")
+                || lower.contains("qvb.qcloud.com")) {
             return true;
         }
 

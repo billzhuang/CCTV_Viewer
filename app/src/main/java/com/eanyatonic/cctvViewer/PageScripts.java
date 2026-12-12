@@ -124,7 +124,15 @@ public final class PageScripts {
                     // 事件驱动清理央视网/央视频冗余节点与动画，降低 WebView 渲染负载
                     if (location.hostname.indexOf('cctv.com') >= 0 && !window.__fastLoadingActive) {
                         window.__fastLoadingActive = true;
-                        var scriptKeywords = ['login', 'index', 'daohang', 'grey', 'jquery'];
+                        try {
+                            var cctvSt = document.createElement('style');
+                            cctvSt.id = '__tv_cctv_opt_style';
+                            cctvSt.textContent = '*,*::before,*::after{animation:none!important;'
+                                + 'transition:none!important;box-shadow:none!important;}'
+                                + 'body,html{background:#000!important;overflow:hidden!important;}';
+                            (document.head || document.documentElement).appendChild(cctvSt);
+                        } catch (e) {}
+                        var scriptKeywords = ['login', 'daohang', 'grey'];
                         var classNames = ['newmap', 'newtopbz', 'newtopbzTV', 'column_wrapper'];
                         function cleanScripts(root) {
                             var list = root.tagName === 'SCRIPT'
@@ -250,6 +258,9 @@ public final class PageScripts {
                                             String(window.__fin), 0, false, false, false);
                                         return;
                                     }
+                                    if (!domPruned && isReady(activeVideo)) {
+                                        pruneNonVideoDom(activeVideo);
+                                    }
                                     window.CctvBridge.onPlaybackHeartbeat(
                                         String(window.__fin),
                                         Number(activeVideo.currentTime || 0),
@@ -327,14 +338,14 @@ public final class PageScripts {
                                 scan();
                                 return;
                             }
-                            if (Date.now() - fsStart < 10000) setTimeout(autoFullscreen, 100);
+                            if (Date.now() - fsStart < 25000) setTimeout(autoFullscreen, 100);
                         })();
                         var mo = new MutationObserver(function () { scan(); });
                         try { mo.observe(document.documentElement, { childList: true, subtree: true }); } catch (e) {}
                         var start = Date.now();
                         (function tick() {
                             scan();
-                            if (signaled || Date.now() - start > 10000) {
+                            if (signaled || Date.now() - start > 25000) {
                                 try { mo.disconnect(); } catch (e) {}
                                 if (!signaled) signal(document.querySelector('video'), false);
                                 return;

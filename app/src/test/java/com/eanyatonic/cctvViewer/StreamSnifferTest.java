@@ -51,6 +51,19 @@ public class StreamSnifferTest {
         assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-share/cctvh5-share.min.js"));
         assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-callapp/cctvh5-callapp.min.js"));
         assertTrue(StreamSniffer.shouldBlock("https://s.yangshipin.cn/CCTVVideo/cctvh5-jsbridge/cctvh5-jsbridge.min.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://www.cctv.com/newcctv/containingPages/2019whitetop/index.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://www.cctv.com/newcctv/2019bar/2019dlbhyjs/index.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://tv.cctv.com/common/pc_nav/index.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://www.cctv.com/newcctv/containingPages/mapjs/index.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://p2.img.cctvpic.com/photoAlbum/templet/common/dianshibao.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/common/top2023newindex.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/common/daohang211126.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/common/gray20221130.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/common/md5login.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/common/mylogin.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://js.player.cntv.cn/creator/hlsp2p.js"));
+        assertTrue(StreamSniffer.shouldBlock("https://tracker-00.qvb.qcloud.com/api/tracker/v2/htbt"));
+        assertFalse(StreamSniffer.shouldBlock("https://r.img.cctvpic.com/photoAlbum/templet/js/jquery.qrcode.min.js"));
 
         // xuexi.cn exception
         assertTrue(StreamSniffer.shouldBlock("https://mediadata.xuexi.cn/log?x=1"));
@@ -128,6 +141,9 @@ public class StreamSnifferTest {
         assertEquals("https://www.yangshipin.cn", jsonResp.getResponseHeaders().get("Access-Control-Allow-Origin"));
         String body = new BufferedReader(new InputStreamReader(jsonResp.getData(), StandardCharsets.UTF_8)).readLine();
         assertEquals("{}", body);
+
+        WebResourceResponse jsResp = StreamSniffer.blockedResponseFor("https://tv.cctv.com/common/pc_nav/index.js", null);
+        assertEquals("application/javascript", jsResp.getMimeType());
 
         WebResourceResponse imgResp = StreamSniffer.blockedResponseFor("https://s.yangshipin.cn/a.png", null);
         assertEquals("text/plain", imgResp.getMimeType());
