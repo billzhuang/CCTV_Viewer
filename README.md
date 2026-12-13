@@ -66,7 +66,7 @@
 # 运行单元测试并生成 JaCoCo 覆盖率报告（目标 >= 90%）
 ./scripts/dev.sh coverage
 
-# 启动本地无头 ARM64 Android TV 模拟器（sony_tv_sim）
+# 启动本地无头 ARM64 Android TV 模拟器（sony_tv_sim；若手动调用 emulator，在后台/Agent 会话中务必保留 -no-audio 以免卡死在 macOS 麦克风权限）
 ./scripts/dev.sh emu-start
 
 # 构建并一键安装启动到模拟器 / Sony TV

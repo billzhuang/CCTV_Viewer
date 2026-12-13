@@ -42,7 +42,7 @@ export ANDROID_HOME=/Users/bill/Library/Android/sdk
 | Build Debug APK | `sh ./gradlew assembleDebug` (or `./scripts/dev.sh build`) |
 | Run Unit Tests | `sh ./gradlew testDebugUnitTest` (or `./scripts/dev.sh test`) |
 | Run Tests + JaCoCo Coverage | `sh ./gradlew testDebugUnitTest jacocoTestReport` (or `./scripts/dev.sh coverage`) |
-| Boot Headless ARM64 TV Emulator | `./scripts/dev.sh emu-start` (AVD: `sony_tv_sim`, `1920x1080`, `arm64-v8a`) |
+| Boot Headless ARM64 TV Emulator | `./scripts/dev.sh emu-start` (AVD: `sony_tv_sim`, `1920x1080`, `arm64-v8a`; always keep `-no-audio`) |
 | Install & Launch on Emulator | `adb -s emulator-5554 install -r --no-streaming app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` |
 | Install & Launch on Sony TV | `adb connect 192.168.52.111:5555 && adb -s 192.168.52.111:5555 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s 192.168.52.111:5555 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` |
 | Capture Visual Verification Frame | `adb -s emulator-5554 exec-out screencap -p > /tmp/emu_check.png` |
@@ -81,9 +81,11 @@ Follow these rules strictly so you never re-introduce previously solved bugs or 
 - **Trap 2:** Calling `video.requestFullscreen()` shows Chromium's built-in bottom seekbar (`0:00 / 0:17`).
 - **Guardrail:** Use `PageScripts.VIDEO_READY_JS` to prune all non-video sibling DOM subtrees **ONLY AFTER** `readyState >= 2 && videoWidth > 0` (never prune on the 10-second timeout while `readyState === 0`, or `tv.cctv.com`'s player detects hidden ancestors and calls `pause()` causing `AbortError`), and pin `<video>` full-bleed with `position:fixed; inset:0; width:100vw; height:100vh; z-index:2147483647`. Also block `ydh5.yangshipin.cn/brochure` and `o.alicdn.com/qtsdk`/`quicktracking` in `StreamSniffer` so `tv.cctv.com` never wastes 7s loading its hidden promo iframe & analytics SDK.
 
-### 3.5 Headless ARM64 Emulator Decoder Quirk (`ranchu`)
-- **Symptom:** Under `-gpu swiftshader_indirect`, `c2.goldfish.h264.decoder` outputs solid grey to `SurfaceView`.
-- **Guardrail:** `NativeLivePlayer.filterDecoders()` prefers `c2.android.*` / `OMX.google.*` ONLY when `Build.HARDWARE` contains `"ranchu"` (the Android emulator). Real TVs (e.g., MediaTek `mt5895`) keep their hardware decoder untouched.
+### 3.5 ARM64 Emulator (`sony_tv_sim` / `ranchu`) Decoder & CoreAudio Traps
+- **Software decoder quirk (`-gpu swiftshader_indirect`):** `c2.goldfish.h264.decoder` outputs solid grey to `SurfaceView`.
+  - **Guardrail:** `NativeLivePlayer.filterDecoders()` prefers `c2.android.*` / `OMX.google.*` ONLY when `Build.HARDWARE` contains `"ranchu"` (the Android emulator). Real TVs (e.g., MediaTek `mt5895`) keep their hardware decoder untouched.
+- **macOS CoreAudio microphone deadlock (`SIGSEGV` after ~15s):** When launched from background agent sessions (`agy`, `Rex`, SSH, CI) without `-no-audio` (for example, custom windowed `-gpu host` runs), QEMU's `MainLoopThread` calls `AUD_open_in` (`CoreAudio` `AudioDeviceCreateIOProcID`) while holding the global QEMU mutex, blocks on macOS TCC microphone authorization, and is killed by `HangDetector::LooperWatcher` (`CrashReporter::GenerateDumpAndDie`).
+  - **Guardrail:** Always launch via `./scripts/dev.sh emu-start` or pass `-no-audio` whenever invoking `$ANDROID_HOME/emulator/emulator -avd sony_tv_sim` directly (even with `-gpu host`). Never execute `emulator/qemu/darwin-aarch64/qemu-system-aarch64` directly (or click "Reopen" on a macOS crash dialog) — it relies on the `emulator` wrapper to set `DYLD_LIBRARY_PATH` for `@rpath/libandroid-emu-tracing.dylib`.
 
 ### 3.6 ADB Install & Signing Pitfalls
 - **Emulator install hangs:** Google Play Protect (`PackageWarningDialog`) blocks streamed installs on headless emulators. Always pass `--no-streaming` and ensure `verifier_verify_adb_installs=0` and `package_verifier_enable=0` on the AVD.
