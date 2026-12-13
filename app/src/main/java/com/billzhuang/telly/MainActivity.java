@@ -158,6 +158,12 @@ public class MainActivity extends AppCompatActivity {
     private View[] categoryScrolls;
     private TextView CoreText;
 
+    private static final int MENU_PILL_SOURCE = 0;
+    private static final int MENU_PILL_REFRESH = 1;
+    private static final int MENU_PILL_PLAY = 2;
+    private static final int MENU_PILL_FULLSCREEN = 3;
+    private static final int MENU_PILL_MUTE = 4;
+
     private int menuOverlaySelectedIndex = 0;
     private int DrawerLayoutSelectedIndex = 0;
     private final int[] categorySelectedIndex = new int[ChannelCatalog.Category.values().length];
@@ -710,14 +716,15 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
                     int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT ? -1 : 1;
-                    menuOverlaySelectedIndex = TvStyleHelper.wrapIndex(menuOverlaySelectedIndex, delta, 5);
+                    menuOverlaySelectedIndex = TvStyleHelper.wrapIndex(
+                            menuOverlaySelectedIndex, delta, menuOverlay.getChildCount());
                     menuOverlay.getChildAt(menuOverlaySelectedIndex).requestFocus();
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                         || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
                     // 中间键,执行按钮操作
                     switch (menuOverlaySelectedIndex) {
-                        case 1:
+                        case MENU_PILL_REFRESH:
                             // 刷新页面 / 重新嗅探流（手动刷新同步清脚本缓存，重置代际与看门狗）
                             if (scriptDiskCache != null) {
                                 scriptDiskCache.invalidateAll();
@@ -726,7 +733,7 @@ public class MainActivity extends AppCompatActivity {
                             loadLiveUrlInternal(false, false);
                             showMenuOverlay();
                             break;
-                        case 2:
+                        case MENU_PILL_PLAY:
                             // 播放 / 暂停（央视频与央视网统一通过 StreamSource 接口执行）
                             if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
                                 boolean playing = nativeLivePlayer.togglePlayPause();
@@ -748,7 +755,7 @@ public class MainActivity extends AppCompatActivity {
                             }
                             showMenuOverlay();
                             break;
-                        case 3:
+                        case MENU_PILL_FULLSCREEN:
                             // 切换全屏 / 原生画面比例（央视频与央视网统一通过 StreamSource 接口执行）
                             if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
                                 Toast.makeText(this, nativeLivePlayer.cycleScaleMode(), Toast.LENGTH_SHORT).show();
@@ -762,7 +769,7 @@ public class MainActivity extends AppCompatActivity {
                                 }
                             }, 200);
                             break;
-                        case 0:
+                        case MENU_PILL_SOURCE:
                             // 切换播放源（央视频 / 央视网），按台记忆
                             toggleCurrentSource();
                             if (StreamSource.alternateFor(ChannelCatalog.get(currentLiveIndex),
@@ -770,7 +777,7 @@ public class MainActivity extends AppCompatActivity {
                                 showMenuOverlay();
                             }
                             break;
-                        case 4:
+                        case MENU_PILL_MUTE:
                             // 静音切换
                             toggleMute();
                             showMenuOverlay();
@@ -1568,10 +1575,10 @@ public class MainActivity extends AppCompatActivity {
 
     // 底部菜单「切换源」按钮文案显示当前源
     private void updateSourcePill() {
-        if (menuOverlay == null || menuOverlay.getChildCount() < 1) {
+        if (menuOverlay == null || menuOverlay.getChildCount() <= MENU_PILL_SOURCE) {
             return;
         }
-        LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(0);
+        LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(MENU_PILL_SOURCE);
         TextView label = (TextView) pill.getChildAt(1);
         label.setText("源：" + activeSource(currentLiveIndex).label());
     }
@@ -1594,7 +1601,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateMutePill() {
-        if (menuOverlay == null || menuOverlay.getChildCount() < 5) {
+        if (menuOverlay == null || menuOverlay.getChildCount() <= MENU_PILL_MUTE) {
             return;
         }
         boolean muted = videoMuted;
@@ -1602,7 +1609,7 @@ public class MainActivity extends AppCompatActivity {
             muted = audioManager.isStreamMute(AudioManager.STREAM_MUSIC);
             videoMuted = muted;
         }
-        LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(4);
+        LinearLayout pill = (LinearLayout) menuOverlay.getChildAt(MENU_PILL_MUTE);
         ((TextView) pill.getChildAt(1)).setText(muted ? "取消静音" : "静音");
     }
 
