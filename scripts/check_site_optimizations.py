@@ -241,17 +241,34 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
             blocked_ysp = []
             page_errors_ysp = []
             suspect_unblocked = set()
-            live_info_intervals: List[Tuple[int, Optional[int]]] = []
+            live_info_responses: List[Tuple[int, Optional[int], str]] = []
 
             def on_ysp_response(resp):
                 url = resp.url
                 if "player-api.yangshipin.cn" in url and "get_live_info" in url:
+                    interval = None
+                    meta = ""
                     try:
                         body = resp.text()
                         interval = extract_vkey_renew_interval(body)
+                        try:
+                            parsed = json.loads(body)
+                            if isinstance(parsed, dict):
+                                bits = []
+                                for k in ("code", "ret", "errCode", "msg", "errinfo"):
+                                    if k in parsed and parsed[k] not in (None, ""):
+                                        bits.append(f"{k}={parsed[k]}")
+                                if isinstance(parsed.get("data"), dict):
+                                    d = parsed["data"]
+                                    for k in ("errCode", "errcode", "ret", "status"):
+                                        if k in d and d[k] not in (None, ""):
+                                            bits.append(f"data.{k}={d[k]}")
+                                meta = ",".join(bits)[:120]
+                        except Exception:
+                            pass
                     except Exception:
-                        interval = None
-                    live_info_intervals.append((resp.status, interval))
+                        pass
+                    live_info_responses.append((resp.status, interval, meta))
 
             def route_handler(route):
                 url = route.request.url
@@ -285,10 +302,7 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
 
             t0 = time.time()
             try:
-                page.goto("https://www.yangshipin.cn/tv/home?pid=600001859", wait_until="domcontentloaded", timeout=35_000)
-                # Wait for Vue root & TVA.changeTV to mount (up to 15s)
-                page.wait_for_function(
-                    """() => {
+                vue_mount_fn = """() => {
                         var app = document.querySelector('#app');
                         var root = app && app.__vue__;
                         if (!root) return false;
@@ -305,9 +319,25 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                         }
                         walk(root);
                         return found;
-                    }""",
-                    timeout=18_000,
-                )
+                    }"""
+                mount_err = None
+                for attempt in range(2):
+                    try:
+                        page.goto(
+                            "https://www.yangshipin.cn/tv/home?pid=600001859",
+                            wait_until="domcontentloaded",
+                            timeout=45_000,
+                        )
+                        # Wait for Vue root & TVA.changeTV to mount (generous timeout for cross-region CI)
+                        page.wait_for_function(vue_mount_fn, timeout=35_000)
+                        mount_err = None
+                        break
+                    except Exception as exc:
+                        mount_err = exc
+                        if attempt == 0:
+                            page.wait_for_timeout(1500)
+                if mount_err is not None:
+                    raise mount_err
                 vue_info = page.evaluate(
                     """(keyPids) => {
                         var app = document.querySelector('#app');
@@ -397,23 +427,63 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                     duration_s=time.time() - t_hot,
                 ))
 
-                # Assert proactive renewal contract: get_live_info vkey_renew_interval & tva.init
+                # Assert proactive renewal contract:
+                # - tva.init is part of the Vue SPA bundle and must always exist (critical).
+                # - vkey_renew_interval comes from get_live_info; overseas CI runners may be geo-blocked
+                #   from stream playback, so missing interval when video/stream is geo-blocked is advisory.
                 t_renew = time.time()
-                if not live_info_intervals:
-                    page.wait_for_timeout(2000)
+                if not live_info_responses:
+                    page.wait_for_timeout(2500)
                 valid_intervals = [
-                    iv for (_, iv) in live_info_intervals
+                    iv for (_, iv, _) in live_info_responses
                     if iv is not None and RENEW_INTERVAL_MIN_S <= iv <= RENEW_INTERVAL_MAX_S
                 ]
+                invalid_intervals = [
+                    iv for (_, iv, _) in live_info_responses
+                    if iv is not None and not (RENEW_INTERVAL_MIN_S <= iv <= RENEW_INTERVAL_MAX_S)
+                ]
+                meta_sample = next((m for (_, _, m) in live_info_responses if m), "")
                 has_tva_init = bool(vue_info.get("hasTvaInit"))
-                renew_ok = has_tva_init and len(valid_intervals) > 0
                 results.append(CheckResult(
-                    "Yangshipin proactive renewal (vkey_renew_interval & tva.init)",
-                    renew_ok,
-                    f"tva_init={has_tva_init}, get_live_info_seen={len(live_info_intervals)}, "
-                    f"vkey_renew_interval={valid_intervals[0] if valid_intervals else 'missing'}s",
+                    "Yangshipin proactive renewal hook (tva.init)",
+                    has_tva_init,
+                    f"tva_init={has_tva_init}",
                     duration_s=time.time() - t_renew,
                 ))
+                if valid_intervals:
+                    results.append(CheckResult(
+                        "Yangshipin get_live_info vkey_renew_interval",
+                        True,
+                        f"get_live_info_seen={len(live_info_responses)}, vkey_renew_interval={valid_intervals[0]}s",
+                        duration_s=0.0,
+                    ))
+                elif invalid_intervals:
+                    results.append(CheckResult(
+                        "Yangshipin get_live_info vkey_renew_interval",
+                        False,
+                        f"out-of-bounds vkey_renew_interval={invalid_intervals[0]}s (expected {RENEW_INTERVAL_MIN_S}..{RENEW_INTERVAL_MAX_S}s)",
+                        duration_s=0.0,
+                    ))
+                else:
+                    # Missing interval: warn-only if overseas runner IP got geo-blocked / no stream
+                    geo_likely = (not vue_info["hasVideoTag"]) or ("code=200" not in meta_sample and bool(meta_sample))
+                    detail = (
+                        f"get_live_info_seen={len(live_info_responses)}, vkey_renew_interval=missing"
+                        + (f", meta=({meta_sample})" if meta_sample else "")
+                    )
+                    if geo_likely:
+                        results.append(CheckResult(
+                            "Yangshipin get_live_info vkey_renew_interval",
+                            False,
+                            detail + " (advisory: likely geo-blocked runner IP)",
+                            severity="warn",
+                        ))
+                    else:
+                        results.append(CheckResult(
+                            "Yangshipin get_live_info vkey_renew_interval",
+                            False,
+                            detail,
+                        ))
 
                 # Advisory check for selectors (warn-only because geo-blocked US IP may hide player controls)
                 if not vue_info["hasVideoTag"] and not vue_info["hasVideoFullSelector"]:

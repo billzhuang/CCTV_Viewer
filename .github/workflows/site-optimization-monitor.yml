@@ -56,53 +56,65 @@ jobs:
               const parsed = JSON.parse(fs.readFileSync('/tmp/monitor_report.json', 'utf8'));
               reportMd = parsed.markdown || reportMd;
             }
-
-            try {
-              await github.rest.issues.getLabel({ ...context.repo, name: label });
-            } catch (e) {
-              await github.rest.issues.createLabel({
-                ...context.repo,
-                name: label,
-                color: 'd93f0b',
-                description: 'Automated alert when upstream site changes break TV optimizations'
-              });
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${reportMd}\n`);
             }
 
-            const existing = await github.rest.issues.listForRepo({
-              ...context.repo,
-              state: 'open',
-              labels: label,
-              per_page: 5
-            });
-            const openIssue = existing.data[0];
+            try {
+              try {
+                await github.rest.issues.getLabel({ ...context.repo, name: label });
+              } catch (e) {
+                if (e.status === 410) throw e;
+                await github.rest.issues.createLabel({
+                  ...context.repo,
+                  name: label,
+                  color: 'd93f0b',
+                  description: 'Automated alert when upstream site changes break TV optimizations'
+                });
+              }
 
-            if (!passed) {
-              const body = `${reportMd}\nWorkflow run: ${runUrl}\n`;
-              if (openIssue) {
+              const existing = await github.rest.issues.listForRepo({
+                ...context.repo,
+                state: 'open',
+                labels: label,
+                per_page: 5
+              });
+              const openIssue = existing.data[0];
+
+              if (!passed) {
+                const body = `${reportMd}\nWorkflow run: ${runUrl}\n`;
+                if (openIssue) {
+                  await github.rest.issues.createComment({
+                    ...context.repo,
+                    issue_number: openIssue.number,
+                    body: `Still failing on scheduled check:\n\n${body}`
+                  });
+                } else {
+                  await github.rest.issues.create({
+                    ...context.repo,
+                    title,
+                    labels: [label],
+                    body
+                  });
+                }
+              } else if (openIssue) {
                 await github.rest.issues.createComment({
                   ...context.repo,
                   issue_number: openIssue.number,
-                  body: `Still failing on scheduled check:\n\n${body}`
+                  body: `All optimization contract checks recovered and passed!\n\n${reportMd}\nWorkflow run: ${runUrl}`
                 });
-              } else {
-                await github.rest.issues.create({
+                await github.rest.issues.update({
                   ...context.repo,
-                  title,
-                  labels: [label],
-                  body
+                  issue_number: openIssue.number,
+                  state: 'closed'
                 });
               }
-            } else if (openIssue) {
-              await github.rest.issues.createComment({
-                ...context.repo,
-                issue_number: openIssue.number,
-                body: `All optimization contract checks recovered and passed!\n\n${reportMd}\nWorkflow run: ${runUrl}`
-              });
-              await github.rest.issues.update({
-                ...context.repo,
-                issue_number: openIssue.number,
-                state: 'closed'
-              });
+            } catch (e) {
+              if (e.status === 410) {
+                core.warning('GitHub Issues are disabled on this repository; skipping alert issue sync.');
+              } else {
+                throw e;
+              }
             }
 
       - name: Fail job if critical optimization check failed
