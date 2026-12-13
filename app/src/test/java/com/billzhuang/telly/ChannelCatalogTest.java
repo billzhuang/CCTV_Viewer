@@ -36,11 +36,29 @@ public class ChannelCatalogTest {
         assertEquals(42, ChannelCatalog.globalIndex(ChannelCatalog.Category.UHD, 1));
         assertEquals("4K频道", ChannelCatalog.Category.UHD.title);
 
+        assertEquals(0, ChannelCatalog.categoryOffset(null));
+        assertEquals(ChannelCatalog.CCTV_COUNT, ChannelCatalog.categoryCount(null));
+        assertEquals(ChannelCatalog.count(),
+                ChannelCatalog.CCTV_COUNT + ChannelCatalog.LOCAL_COUNT + ChannelCatalog.UHD_COUNT);
+
+        int expectedOffset = 0;
+        for (ChannelCatalog.Category cat : ChannelCatalog.Category.values()) {
+            assertEquals(expectedOffset, ChannelCatalog.categoryOffset(cat));
+            int catCount = ChannelCatalog.categoryCount(cat);
+            assertTrue(catCount > 0);
+            for (int k = 0; k < catCount; k++) {
+                assertEquals(cat, ChannelCatalog.get(expectedOffset + k).category);
+            }
+            expectedOffset += catCount;
+        }
+        assertEquals(ChannelCatalog.count(), expectedOffset);
+
         Set<String> names = new HashSet<>();
         for (int i = 0; i < ChannelCatalog.count(); i++) {
             ChannelCatalog.Channel ch = ChannelCatalog.get(i);
             assertNotNull(ch);
             assertEquals(i, ch.index);
+            assertEquals((i + 1) + " " + ch.displayName, ch.numberedName);
             assertFalse(ch.displayName.isEmpty());
             assertFalse(ch.displayName.matches("^\\d+.*"));
             assertTrue(names.add(ch.displayName));
