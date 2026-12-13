@@ -5,15 +5,15 @@ plugins {
 }
 
 android {
-    namespace 'com.eanyatonic.cctvViewer'
+    namespace 'com.billzhuang.telly'
     compileSdk 33
 
     defaultConfig {
-        applicationId "com.billzhuang.cctvViewer"
+        applicationId "com.billzhuang.telly"
         minSdk 21
         targetSdk 28
-        versionCode 30
-        versionName "2.0.2"
+        versionCode 31
+        versionName "3.0.0"
         ndk { abiFilters "armeabi-v7a", "arm64-v8a" }
     }
 

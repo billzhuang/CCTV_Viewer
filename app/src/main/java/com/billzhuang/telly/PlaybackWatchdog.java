@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 /**
  * Pure state machine that detects expired HLS tokens, frozen video frames,

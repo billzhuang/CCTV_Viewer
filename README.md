@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="app/src/main/res/drawable/logo.webp" width="360" alt="tv logo" />
+  <img src="app/src/main/res/drawable/logo.webp" width="360" alt="Telly logo" />
 </p>
 
-<h1 align="center">tv</h1>
+<h1 align="center">Telly</h1>
 
 <p align="center">
   面向 Android TV / Sony BRAVIA 深度优化的极速电视直播播放器（零 X5 · 零埋点 · 硬件直出）
@@ -25,7 +25,7 @@
   - 底部浮层升级为带**频道编号胶囊 + 清晰度/源角标**的“正在播出”信息卡，底部功能栏升级为居中悬浮胶囊控制坞；设置页同步采用圆角深色 TV 卡片与高对比聚焦白环。
   - 换台抽屉支持「央视频道 / 地方频道 / 4K频道 / 网页菜单 / 设置」多栏联动，右侧展示前后 8 天 EPG 节目单与正在播出节目副标题。
   - 底部浮层显示当前节目进度条、剩余分钟、下一档节目与灰底骨架淡入；支持连续换台防抖（300 ms）、数字键直达换台、系统级静音、全局字体缩放与 8 套主题色。
-- **独立共存安装**：应用名称为 `tv`，包名为 `com.billzhuang.cctvViewer`，可与原版 `com.eanyatonic.cctvViewer` 同机并存。
+- **独立共存安装**：应用名称为 `Telly`，包名为 `com.billzhuang.telly`，可与原版 `com.eanyatonic.cctvViewer` 同机并存。
 
 ---
 
@@ -80,6 +80,10 @@
 ---
 
 ## 更新日志
+
+### v3.0.0（2026-12-13）
+1. **正式更名为 `Telly` & 全新包名**：应用名升级为 **`Telly`**，`applicationId` 与 Java `namespace` 全部迁移至 `com.billzhuang.telly`（彻底脱离旧包名 `com.eanyatonic.cctvViewer`）。
+2. **全新 `Telly LIVE` 超轻 WebP 横幅与图标**：Nano Banana 定制深海暗玻璃 `Telly LIVE` 横幅与图标，转为原生 WebP（横幅 `4.0 KB` + 图标 `1.9 KB`，合计 `5.9 KB`），Release APK 保持极速 **`2.2 MB`**。
 
 ### v2.0.0（2026-12-13）
 1. **全新视觉图标与 Android TV 桌面横幅**：全新深海暗玻璃 + 电视直播信号风格应用图标与 16:9 Leanback 横幅。

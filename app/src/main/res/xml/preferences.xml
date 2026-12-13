@@ -40,13 +40,13 @@
 
     <Preference
         android:key="about"
-        android:title="tv"
+        android:title="Telly"
         android:summary="极速硬件直出电视直播播放器" />
 
     <Preference
         android:key="version"
         android:title="版本号"
-        android:summary="Version 2.0.2 (30)" />
+        android:summary="Version 3.0.0 (31)" />
     <Preference
         android:key="info"
         android:title="操作系统信息"

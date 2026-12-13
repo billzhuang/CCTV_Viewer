@@ -3,12 +3,12 @@
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;
 }
--keep class com.eanyatonic.cctvViewer.MainActivity$VideoBridge {
+-keep class com.billzhuang.telly.MainActivity$VideoBridge {
     public *;
 }
 
 # Keep AndroidX PreferenceFragmentCompat instantiated by reflection
--keep class com.eanyatonic.cctvViewer.SettingsActivity$SettingsFragment {
+-keep class com.billzhuang.telly.SettingsActivity$SettingsFragment {
     *;
 }
 

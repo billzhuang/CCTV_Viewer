@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 /**
  * Pure UI scaling, color parsing, and numeric input helpers for TV screens.

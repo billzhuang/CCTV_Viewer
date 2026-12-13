@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 import android.content.Intent;
 import android.content.SharedPreferences;

@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 /**
  * First-class live stream provider abstraction shared equally by Yangshipin (1080p primary)

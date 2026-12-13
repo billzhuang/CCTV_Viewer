@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 /**
  * Pure aspect-ratio scaling calculations for native TV video playback.

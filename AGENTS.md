@@ -1,27 +1,27 @@
-# AGENTS.md — `tv` (CCTV_Viewer Fork) Engineering & Debugging Guide
+# AGENTS.md — `Telly` Engineering & Debugging Guide
 
-This document equips future coding agents and contributors with the architecture, commands, testing standards, and hard-won debugging lessons for `tv` (`com.billzhuang.cctvViewer`, forked from `CCTV_Viewer`, tailored for Sony BRAVIA KD-65X9500H and Android TV).
+This document equips future coding agents and contributors with the architecture, commands, testing standards, and hard-won debugging lessons for `Telly` (`com.billzhuang.telly`, forked from `CCTV_Viewer`, tailored for Sony BRAVIA KD-65X9500H and Android TV).
 
 ---
 
 ## 1. Repository & Module Layout
 
-Package: `com.eanyatonic.cctvViewer` (`applicationId "com.billzhuang.cctvViewer"`, `minSdk 21`, `targetSdk 28`, `compileSdk 33`, ABIs `armeabi-v7a` + `arm64-v8a`).
+Package & `applicationId`: `com.billzhuang.telly` (`minSdk 21`, `targetSdk 28`, `compileSdk 33`, ABIs `armeabi-v7a` + `arm64-v8a`).
 
 | File | Responsibility |
 | --- | --- |
-| `app/src/main/java/com/eanyatonic/cctvViewer/ChannelCatalog.java` | Single source of truth for all 41 channels (20 CCTV + 21 Local Satellite), EPG codes, and index wrapping. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/StreamSource.java` | First-class stream provider interface shared equally by `YANGSHIPIN` (1080p primary) and `CCTV` (automatic fallback & free source for VIP-locked channels), exposing uniform `buildUrl`, `togglePlayJs`, `fullscreenJs`, `qualityBadge`, and `fallbackFor`. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/StreamSniffer.java` | Network request filter & HLS classifier. Blocks telemetry (`aatc-api`, `btrace`, `pcsite`, `kvcollect`, `h5trace`), ads, 3D/VR engines, fonts, and images with CORS-compliant `200 OK` responses; classifies clear unencrypted `.m3u8` for ExoPlayer while keeping WASM-scrambled streams in WebView. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/NativeLivePlayer.java` | Hardware ExoPlayer + bare `SurfaceView` wrapper for clear HLS streams. Locks playback speed to `1.0x` (prevents Sonic audio pitch-shift resampling on Sony BRAVIA), handles first-frame watchdog, aspect-ratio scaling, and emulator software-decoder fallback. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/VideoScaler.java` | Pure aspect-ratio scaling math (`SCALE_FIT`, `SCALE_FILL`, `SCALE_ZOOM`) and labels. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/PageScripts.java` | Injected JS constants: `PAGE_CLEANUP_JS` (CSS animation/filter/shadow killer), `VIDEO_READY_JS` (DOM pruning + borderless `100vw x 100vh` pin + `CctvBridge.onVideoReady` + 5s playback heartbeat & `error`/`ended` stall hooks), and `TRY_PLAY_JS`. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/PlaybackWatchdog.java` | Pure stream-expiry & stall auto-refresh state machine: tracks `currentTime` progress, HTTP 401/403/410 token-expiry errors, user-initiated pause, silent freezes, and exponential cooldown backoff (`5s -> 15s -> 30s -> 60s`). |
-| `app/src/main/java/com/eanyatonic/cctvViewer/UiThemeHelper.java` | Pure TV UI scaling (`1080p` baseline), WebView initial scale, `#RRGGBB`/`#AARRGGBB` parsing, text-size option mapping, and numeric channel input parsing. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/EpgParser.java` | Pure CNTV EPG JSON parser (`"null"` cleanup), `+0800` broadcast-day date/time formatting, progress %, and remaining minutes. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/EpgRepository.java` | In-memory EPG cache, concurrent request deduplication, and midnight cross-day fallback to yesterday's last program. Constructor supports dependency injection (`Fetcher`, `Executor`, `Dispatcher`, `Clock`) for offline deterministic tests. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/MainActivity.java` | TV shell: playback layers (`WebView` + `SurfaceView` + fullscreen container), D-pad/remote key routing, 4-column channel/EPG drawer, bottom quick-action pills, floating EPG HUD, and live preference updates. |
-| `app/src/main/java/com/eanyatonic/cctvViewer/SettingsActivity.java` | Dark TV `PreferenceFragmentCompat` screen with live theme accent and text-scale styling. |
+| `app/src/main/java/com/billzhuang/telly/ChannelCatalog.java` | Single source of truth for all 44 channels (20 CCTV + 21 Local Satellite + 3 UHD 4K/8K), `Category` enum, EPG codes, and index wrapping. |
+| `app/src/main/java/com/billzhuang/telly/StreamSource.java` | First-class stream provider interface shared equally by `YANGSHIPIN` (1080p primary) and `CCTV` (automatic fallback & free source for VIP-locked channels), exposing uniform `buildUrl`, `togglePlayJs`, `fullscreenJs`, `qualityBadge`, and `fallbackFor`. |
+| `app/src/main/java/com/billzhuang/telly/StreamSniffer.java` | Network request filter & HLS classifier. Blocks telemetry (`aatc-api`, `btrace`, `pcsite`, `p.data.cctv.com`, `kvcollect`, `h5trace`), ads, 3D/VR engines, fonts, and images with CORS-compliant `200 OK` responses; classifies clear unencrypted `.m3u8` for ExoPlayer while keeping WASM-scrambled streams in WebView. |
+| `app/src/main/java/com/billzhuang/telly/NativeLivePlayer.java` | Hardware ExoPlayer + bare `SurfaceView` wrapper for clear HLS streams. Locks playback speed to `1.0x` (prevents Sonic audio pitch-shift resampling on Sony BRAVIA), handles first-frame watchdog, aspect-ratio scaling, and emulator software-decoder fallback. |
+| `app/src/main/java/com/billzhuang/telly/VideoScaler.java` | Pure aspect-ratio scaling math (`SCALE_FIT`, `SCALE_FILL`, `SCALE_ZOOM`) and labels. |
+| `app/src/main/java/com/billzhuang/telly/PageScripts.java` | Injected JS constants: `PAGE_CLEANUP_JS` (CSS animation/filter/shadow killer), `VIDEO_READY_JS` (DOM pruning + borderless `100vw x 100vh` pin + `CctvBridge.onVideoReady` + 5s playback heartbeat & `error`/`ended` stall hooks), `YSP_RENEW_OBSERVER_JS` & `yspSilentRenewJs`, and `TRY_PLAY_JS`. |
+| `app/src/main/java/com/billzhuang/telly/PlaybackWatchdog.java` | Pure stream-expiry & stall auto-refresh state machine: tracks `currentTime` progress, HTTP 401/403/410 token-expiry errors, proactive renewal delay validation (`300..86400s`), user-initiated pause, silent freezes, and exponential cooldown backoff (`5s -> 15s -> 30s -> 60s`). |
+| `app/src/main/java/com/billzhuang/telly/UiThemeHelper.java` | Pure TV UI scaling (`1080p` baseline), WebView initial scale, `#RRGGBB`/`#AARRGGBB` parsing, text-size option mapping, and numeric channel input parsing. |
+| `app/src/main/java/com/billzhuang/telly/EpgParser.java` | Pure CNTV EPG JSON parser (`"null"` cleanup), `+0800` broadcast-day date/time formatting, progress %, and remaining minutes. |
+| `app/src/main/java/com/billzhuang/telly/EpgRepository.java` | In-memory EPG cache, concurrent request deduplication, and midnight cross-day fallback to yesterday's last program. Constructor supports dependency injection (`Fetcher`, `Executor`, `Dispatcher`, `Clock`) for offline deterministic tests. |
+| `app/src/main/java/com/billzhuang/telly/MainActivity.java` | TV shell: playback layers (`WebView` + `SurfaceView` + fullscreen container), D-pad/remote key routing, 4-column channel/EPG drawer (`央视频道`/`地方频道`/`4K频道`), bottom quick-action pills, floating EPG HUD, and live preference updates. |
+| `app/src/main/java/com/billzhuang/telly/SettingsActivity.java` | Dark TV `PreferenceFragmentCompat` screen with live theme accent and text-scale styling. |
 | `app/src/main/res/layout/activity_main.xml` | Modern `FrameLayout`-rooted TV layout (no legacy RelativeLayout / X5 / dual WebView). |
 | `scripts/dev.sh` | Fast macOS developer helper (`build`, `test`, `coverage`, `emu-start`, `emu`, `tv`, `snap`). |
 
@@ -44,8 +44,8 @@ export ANDROID_HOME=/Users/bill/Library/Android/sdk
 | Run Unit Tests | `sh ./gradlew testDebugUnitTest` (or `./scripts/dev.sh test`) |
 | Run Tests + JaCoCo Coverage | `sh ./gradlew testDebugUnitTest jacocoTestReport` (or `./scripts/dev.sh coverage`) |
 | Boot Headless ARM64 TV Emulator | `./scripts/dev.sh emu-start` (AVD: `sony_tv_sim`, `1920x1080`, `arm64-v8a`; always keep `-no-audio`) |
-| Install & Launch on Emulator | `adb -s emulator-5554 install -r --no-streaming app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` |
-| Deploy R8 Release + Full ART AOT to Sony TV | `adb connect 192.168.52.111:5555 && adb -s 192.168.52.111:5555 install -r app/build/outputs/apk/release/app-release.apk && adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.cctvViewer && adb -s 192.168.52.111:5555 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` (or `./scripts/dev.sh tv`) |
+| Install & Launch on Emulator | `adb -s emulator-5554 install -r --no-streaming app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n com.billzhuang.telly/com.billzhuang.telly.MainActivity` |
+| Deploy R8 Release + Full ART AOT to Sony TV | `adb connect 192.168.52.111:5555 && adb -s 192.168.52.111:5555 install -r app/build/outputs/apk/release/app-release.apk && adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.telly && adb -s 192.168.52.111:5555 shell am start -n com.billzhuang.telly/com.billzhuang.telly.MainActivity` (or `./scripts/dev.sh tv`) |
 | Capture Visual Verification Frame | `adb -s emulator-5554 exec-out screencap -p > /tmp/emu_check.png` |
 
 Coverage report locations:
@@ -75,7 +75,7 @@ Follow these rules strictly so you never re-introduce previously solved bugs or 
 ### 3.3 Never Re-Add Tencent X5 or Heavy Dependencies
 - **Root Cause on Sony KD-65X9500H:** The TV has 2.5 GB RAM and only 99 MB Swap. Legacy 43 MB 32-bit X5 (`tbs_sdk` + `:dexopt`) caused Swap pressure (81/99 MB), frame drops, and `onAudioServerDied` audio crackles.
 - **Guardrail:** Keep zero X5, zero `:dexopt`, zero `Glide`, zero `Leanback`, zero `MultiDex`, and zero dual-WebView. Sony BRAVIA Android 9/10 already ships modern hardware-accelerated Chromium WebView (~120 MB PSS, 0 KB Swap after DOM pruning).
-- **Coexistence Rule:** Never modify or uninstall the original `com.eanyatonic.cctvViewer` app on the user's TV; only deploy `com.billzhuang.cctvViewer`.
+- **Coexistence Rule:** Never modify or uninstall the original `com.eanyatonic.cctvViewer` app on the user's TV; only deploy `com.billzhuang.telly`.
 
 ### 3.4 Yangshipin DOM Fullscreen vs. Synthetic Touch
 - **Trap 1:** Dispatching synthetic center touches (`simulateTouch`) on `yangshipin.cn` `<video>` toggles **pause**.
@@ -90,19 +90,19 @@ Follow these rules strictly so you never re-introduce previously solved bugs or 
 
 ### 3.6 ADB Install & Signing Pitfalls
 - **Emulator install hangs:** Google Play Protect (`PackageWarningDialog`) blocks streamed installs on headless emulators. Always pass `--no-streaming` and ensure `verifier_verify_adb_installs=0` and `package_verifier_enable=0` on the AVD.
-- **Signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`):** GitHub Actions uses an ephemeral debug keystore while local builds use `~/.android/debug.keystore`. Uninstall once (`adb uninstall com.billzhuang.cctvViewer`) when switching between CI and local APKs.
+- **Signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`):** GitHub Actions uses an ephemeral debug keystore while local builds use `~/.android/debug.keystore`. Uninstall once (`adb uninstall com.billzhuang.telly`) when switching between CI and local APKs.
 - **Mandatory Full ART AOT Compilation on Every Sony TV Deploy:** Whenever deploying an APK to the physical Sony TV (`192.168.52.111:5555`), always install the R8 Release APK (`assembleRelease`) and **immediately run full ART AOT compilation**:
   ```bash
-  adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.cctvViewer
+  adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.telly
   ```
-  Verify `dumpsys package com.billzhuang.cctvViewer | grep status=` reports `[status=speed]` (a fresh `adb install -r` resets the package to `speed-profile` / `quicken` until compiled).
+  Verify `dumpsys package com.billzhuang.telly | grep status=` reports `[status=speed]` (a fresh `adb install -r` resets the package to `speed-profile` / `quicken` until compiled).
 
 ### 3.7 Mandatory Visual Verification Before Deploying to Physical TV
 Never trust `First frame rendered` logs alone! Before considering any playback change complete:
 1. Install on `emulator-5554` and launch `MainActivity`.
 2. Wait ~10–12 seconds for stream startup, capture `/tmp/emu_v1.png`, wait 5 seconds, capture `/tmp/emu_v2.png`.
 3. Visually inspect **both** PNGs to confirm crisp, full-bleed, borderless **moving** video (no green/black screen, no seekbar, no stuck loading overlay).
-4. Verify `adb logcat` shows **0 CORS / telemetry errors** and `adb shell dumpsys meminfo com.billzhuang.cctvViewer` shows low PSS (~120–160 MB) and `0 KB` Swap.
+4. Verify `adb logcat` shows **0 CORS / telemetry errors** and `adb shell dumpsys meminfo com.billzhuang.telly` shows low PSS (~70–120 MB) and `0 KB` Swap.
 
 ### 3.8 Legacy Chromium WebView (< 75) Negative-DTS MSE Crash on Sony BRAVIA
 - **Symptom:** On Sony BRAVIA KD-65X9500H (ships system WebView **Chromium `66.0.3359.158`**), Yangshipin's fMP4 B-frame segments fail MSE `appendBuffer` with:

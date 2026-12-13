@@ -1,4 +1,4 @@
-package com.eanyatonic.cctvViewer;
+package com.billzhuang.telly;
 
 /**
  * JavaScript snippets injected into the system WebView to strip clutter,
