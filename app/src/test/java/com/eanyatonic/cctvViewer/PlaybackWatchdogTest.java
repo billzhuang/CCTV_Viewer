@@ -124,4 +124,60 @@ public class PlaybackWatchdogTest {
         assertEquals(PlaybackWatchdog.Action.NONE, loop.onHeartbeat(5.0, false, false, false, t + 16_000L));
         assertEquals(PlaybackWatchdog.Action.RELOAD_STREAM, loop.onHeartbeat(1.0, false, false, false, t + 22_000L));
     }
+
+    @Test
+    public void validatesProactiveRenewIntervalAndSuppressesAlarmsDuringSilentRenewal() {
+        // Out-of-bounds / invalid intervals must not schedule proactive renewal
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(-10L));
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(0L));
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(120L));
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(299L));
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(86_401L));
+        assertEquals(-1L, PlaybackWatchdog.computeProactiveRenewDelayMs(Long.MAX_VALUE));
+
+        // Valid intervals schedule 120s prior to expiry
+        assertEquals(180_000L, PlaybackWatchdog.computeProactiveRenewDelayMs(300L));
+        assertEquals(14_280_000L, PlaybackWatchdog.computeProactiveRenewDelayMs(14_400L));
+        assertEquals(86_280_000L, PlaybackWatchdog.computeProactiveRenewDelayMs(86_400L));
+
+        PlaybackWatchdog wd = new PlaybackWatchdog();
+        long t = 50_000L;
+        wd.onManualChannelChange(t);
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(120.0, false, false, false, t + 1_000L));
+        assertFalse(wd.isSilentRenewing(t + 2_000L));
+
+        // During silent renewal, heartbeat errors, HTTP 403s, silent checks, and explicit stalls are suppressed
+        wd.onSilentRenewStarted(t + 2_000L);
+        assertTrue(wd.isSilentRenewing(t + 3_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(0.0, true, true, true, t + 4_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHttpError(403, "https://cdn.x/a.m3u8", t + 4_100L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHttpError(403, "https://cdn.x/b.ts", t + 4_200L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onSilentCheck(t + 5_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onExplicitStall(t + 5_100L));
+        assertEquals(0, wd.getConsecutiveRecoveries());
+
+        // Successful renewal clears suppression and re-baselines media time cleanly
+        wd.onSilentRenewSucceeded(t + 6_000L);
+        assertFalse(wd.isSilentRenewing(t + 6_100L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(0.5, false, false, false, t + 7_000L));
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onHeartbeat(5.5, false, false, false, t + 12_000L));
+        assertEquals(0, wd.getConsecutiveRecoveries());
+
+        // Failed renewal falls back to RELOAD_STREAM (unless user-paused)
+        wd.onSilentRenewStarted(t + 20_000L);
+        assertEquals(PlaybackWatchdog.Action.RELOAD_STREAM, wd.onSilentRenewFailed(t + 25_000L));
+        assertFalse(wd.isSilentRenewing(t + 25_100L));
+        assertEquals(1, wd.getConsecutiveRecoveries());
+
+        wd.setUserPaused(true, t + 50_000L);
+        wd.onSilentRenewStarted(t + 51_000L);
+        assertEquals(PlaybackWatchdog.Action.NONE, wd.onSilentRenewFailed(t + 52_000L));
+
+        // Suppression safety cap auto-expires after SILENT_RENEW_SUPPRESS_MAX_MS
+        wd.onManualChannelChange(t + 60_000L);
+        wd.onSilentRenewStarted(t + 61_000L);
+        assertTrue(wd.isSilentRenewing(t + 70_000L));
+        assertFalse(wd.isSilentRenewing(t + 76_000L));
+        assertEquals(PlaybackWatchdog.Action.RELOAD_STREAM, wd.onExplicitStall(t + 76_500L));
+    }
 }

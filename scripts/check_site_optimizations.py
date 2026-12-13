@@ -35,6 +35,7 @@ BLOCKED_SUBSTRINGS = (
     "btrace.yangshipin.cn",
     "aatc-api.yangshipin.cn",
     "pcsite.ysp.cctv.cn",
+    "p.data.cctv.com",
     "h5trace",
     "html5player_analysis",
     "cntv_advertise",
@@ -49,6 +50,7 @@ BLOCKED_SUBSTRINGS = (
     "quicktracking",
     "o.alicdn.com/qtsdk",
     "ydh5.yangshipin.cn/brochure",
+    "cctvh5-trace",
     "cctvh5-share",
     "cctvh5-callapp",
     "cctvh5-jsbridge",
@@ -76,7 +78,10 @@ BLOCKED_EXTENSIONS = (
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg",
 )
 
-TELEMETRY_KEYWORDS = ("kvcollect", "aatc-api", "btrace", "pcsite", "h5trace", "report")
+TELEMETRY_KEYWORDS = ("kvcollect", "aatc-api", "btrace", "pcsite", "p.data.cctv.com", "h5trace", "report")
+
+RENEW_INTERVAL_MIN_S = 300
+RENEW_INTERVAL_MAX_S = 86_400
 
 # Mirrors ScriptDiskCache.java CACHEABLE_URLS
 CCTV_CACHED_SCRIPTS = (
@@ -126,6 +131,47 @@ def should_block(url: str) -> bool:
 def is_telemetry(url: str) -> bool:
     lower = url.lower()
     return any(k in lower for k in TELEMETRY_KEYWORDS)
+
+
+def extract_vkey_renew_interval(text: str) -> Optional[int]:
+    if not text or "vkey_renew_interval" not in text:
+        return None
+
+    def walk(obj, depth: int = 0) -> Optional[int]:
+        if obj is None or depth > 4:
+            return None
+        if isinstance(obj, str):
+            if "vkey_renew_interval" in obj:
+                try:
+                    return walk(json.loads(obj), depth + 1)
+                except Exception:
+                    return None
+            return None
+        if isinstance(obj, dict):
+            val = obj.get("vkey_renew_interval")
+            if val is not None:
+                try:
+                    iv = int(val)
+                    if iv > 0:
+                        return iv
+                except (TypeError, ValueError):
+                    pass
+            if "data" in obj:
+                nested = walk(obj.get("data"), depth + 1)
+                if nested is not None:
+                    return nested
+        return None
+
+    try:
+        found = walk(json.loads(text))
+        if found is not None:
+            return found
+    except Exception:
+        pass
+    m = re.search(r'\\?"vkey_renew_interval\\?"\s*:\s*\\?"?(\d+)\\?"?', text)
+    if m:
+        return int(m.group(1))
+    return None
 
 
 def http_head_or_get(url: str, timeout: int = 15) -> Tuple[int, dict, bytes]:
@@ -195,6 +241,17 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
             blocked_ysp = []
             page_errors_ysp = []
             suspect_unblocked = set()
+            live_info_intervals: List[Tuple[int, Optional[int]]] = []
+
+            def on_ysp_response(resp):
+                url = resp.url
+                if "player-api.yangshipin.cn" in url and "get_live_info" in url:
+                    try:
+                        body = resp.text()
+                        interval = extract_vkey_renew_interval(body)
+                    except Exception:
+                        interval = None
+                    live_info_intervals.append((resp.status, interval))
 
             def route_handler(route):
                 url = route.request.url
@@ -223,6 +280,7 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                 route.continue_()
 
             page.route("**/*", route_handler)
+            page.on("response", on_ysp_response)
             page.on("pageerror", lambda err: page_errors_ysp.append(str(err)))
 
             t0 = time.time()
@@ -282,6 +340,7 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                         return {
                             hasVue: !!root,
                             hasChangeTV: !!(tva && tva.$options && tva.$options.methods && tva.$options.methods.changeTV),
+                            hasTvaInit: !!(tva && typeof tva.init === 'function'),
                             totalChannels: totalTabs,
                             missingPids: missing,
                             hasVideoTag: !!document.querySelector('video'),
@@ -338,6 +397,24 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                     duration_s=time.time() - t_hot,
                 ))
 
+                # Assert proactive renewal contract: get_live_info vkey_renew_interval & tva.init
+                t_renew = time.time()
+                if not live_info_intervals:
+                    page.wait_for_timeout(2000)
+                valid_intervals = [
+                    iv for (_, iv) in live_info_intervals
+                    if iv is not None and RENEW_INTERVAL_MIN_S <= iv <= RENEW_INTERVAL_MAX_S
+                ]
+                has_tva_init = bool(vue_info.get("hasTvaInit"))
+                renew_ok = has_tva_init and len(valid_intervals) > 0
+                results.append(CheckResult(
+                    "Yangshipin proactive renewal (vkey_renew_interval & tva.init)",
+                    renew_ok,
+                    f"tva_init={has_tva_init}, get_live_info_seen={len(live_info_intervals)}, "
+                    f"vkey_renew_interval={valid_intervals[0] if valid_intervals else 'missing'}s",
+                    duration_s=time.time() - t_renew,
+                ))
+
                 # Advisory check for selectors (warn-only because geo-blocked US IP may hide player controls)
                 if not vue_info["hasVideoTag"] and not vue_info["hasVideoFullSelector"]:
                     advisories.append(
@@ -376,8 +453,12 @@ def check_with_playwright() -> Tuple[List[CheckResult], List[str]]:
                     headers = {"Access-Control-Allow-Origin": origin if origin else "*"}
                     if origin:
                         headers["Access-Control-Allow-Credentials"] = "true"
-                    mime = "application/javascript" if strip_query(url.lower()).endswith(".js") else "text/plain"
-                    route.fulfill(status=200, content_type=mime, headers=headers, body="")
+                    if is_telemetry(url):
+                        route.fulfill(status=200, content_type="application/json", headers=headers, body="{}")
+                    elif strip_query(url.lower()).endswith(".js"):
+                        route.fulfill(status=200, content_type="application/javascript", headers=headers, body="")
+                    else:
+                        route.fulfill(status=200, content_type="text/plain", headers=headers, body="")
                     return
                 route.continue_()
 

@@ -36,6 +36,7 @@ public final class StreamSniffer {
             "btrace.yangshipin.cn",
             "aatc-api.yangshipin.cn",
             "pcsite.ysp.cctv.cn",
+            "p.data.cctv.com",
             "h5trace",
             "html5player_analysis",
             "cntv_advertise",
@@ -105,6 +106,7 @@ public final class StreamSniffer {
                 || lower.contains("aatc-api")
                 || lower.contains("btrace")
                 || lower.contains("pcsite")
+                || lower.contains("p.data.cctv.com")
                 || lower.contains("h5trace")
                 || lower.contains("report");
     }

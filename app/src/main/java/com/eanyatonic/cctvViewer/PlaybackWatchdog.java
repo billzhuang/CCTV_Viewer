@@ -18,6 +18,10 @@ public final class PlaybackWatchdog {
     static final long AUTH_ERROR_WINDOW_MS = 30_000L;
     static final int AUTH_ERROR_THRESHOLD = 2;
     static final int FALLBACK_AFTER_RECOVERIES = 2;
+    static final long MIN_RENEW_INTERVAL_SEC = 300L;
+    static final long MAX_RENEW_INTERVAL_SEC = 86_400L;
+    static final long RENEW_LEAD_TIME_SEC = 120L;
+    static final long SILENT_RENEW_SUPPRESS_MAX_MS = 15_000L;
     private static final long[] COOLDOWNS_MS = {5_000L, 15_000L, 30_000L, 60_000L};
 
     private double lastMediaTimeSec = -1.0;
@@ -29,6 +33,21 @@ public final class PlaybackWatchdog {
     private long firstAuthErrorWallMs = 0L;
     private boolean userPaused = false;
     private boolean streamStarted = false;
+    private boolean silentRenewing = false;
+    private long silentRenewStartedWallMs = 0L;
+
+    /**
+     * Validates a server-provided stream token renewal interval (e.g. Yangshipin
+     * {@code vkey_renew_interval}) against sane bounds and returns the proactive renewal
+     * delay in milliseconds ({@link #RENEW_LEAD_TIME_SEC} seconds before expiry), or
+     * {@code -1L} when missing/out-of-bounds so callers rely on reactive HTTP-403 recovery.
+     */
+    public static long computeProactiveRenewDelayMs(long renewIntervalSec) {
+        if (renewIntervalSec < MIN_RENEW_INTERVAL_SEC || renewIntervalSec > MAX_RENEW_INTERVAL_SEC) {
+            return -1L;
+        }
+        return (renewIntervalSec - RENEW_LEAD_TIME_SEC) * 1000L;
+    }
 
     public void onChannelLoadStarted(long nowMs) {
         lastMediaTimeSec = -1.0;
@@ -38,6 +57,45 @@ public final class PlaybackWatchdog {
         firstAuthErrorWallMs = 0L;
         userPaused = false;
         streamStarted = false;
+        silentRenewing = false;
+        silentRenewStartedWallMs = 0L;
+    }
+
+    public void onSilentRenewStarted(long nowMs) {
+        silentRenewing = true;
+        silentRenewStartedWallMs = nowMs;
+        recentAuthErrors = 0;
+        firstAuthErrorWallMs = 0L;
+    }
+
+    public void onSilentRenewSucceeded(long nowMs) {
+        silentRenewing = false;
+        silentRenewStartedWallMs = 0L;
+        lastMediaTimeSec = -1.0;
+        recentAuthErrors = 0;
+        firstAuthErrorWallMs = 0L;
+        recordProgress(nowMs);
+    }
+
+    public Action onSilentRenewFailed(long nowMs) {
+        silentRenewing = false;
+        silentRenewStartedWallMs = 0L;
+        if (userPaused) {
+            return Action.NONE;
+        }
+        return triggerReloadIfAllowed(nowMs);
+    }
+
+    public boolean isSilentRenewing(long nowMs) {
+        if (!silentRenewing) {
+            return false;
+        }
+        if (nowMs - silentRenewStartedWallMs >= SILENT_RENEW_SUPPRESS_MAX_MS) {
+            silentRenewing = false;
+            silentRenewStartedWallMs = 0L;
+            return false;
+        }
+        return true;
     }
 
     public void onManualChannelChange(long nowMs) {
@@ -85,6 +143,9 @@ public final class PlaybackWatchdog {
      * Evaluates periodic playback telemetry from HTML5 {@code <video>} or native player.
      */
     public Action onHeartbeat(double mediaTimeSec, boolean paused, boolean ended, boolean hasError, long nowMs) {
+        if (isSilentRenewing(nowMs)) {
+            return Action.NONE;
+        }
         if (userPaused && !hasError && !ended) {
             lastProgressWallMs = nowMs;
             return Action.NONE;
@@ -121,6 +182,9 @@ public final class PlaybackWatchdog {
      * Called when WebView reports an HTTP error on a playlist or media segment (e.g. 401/403/410 token expiry).
      */
     public Action onHttpError(int statusCode, String url, long nowMs) {
+        if (isSilentRenewing(nowMs)) {
+            return Action.NONE;
+        }
         if (statusCode != 401 && statusCode != 403 && statusCode != 410) {
             return Action.NONE;
         }
@@ -145,7 +209,7 @@ public final class PlaybackWatchdog {
      * Native-side wall-clock check in case the page or JS timer completely froze without sending heartbeats.
      */
     public Action onSilentCheck(long nowMs) {
-        if (userPaused) {
+        if (userPaused || isSilentRenewing(nowMs)) {
             return Action.NONE;
         }
         if (lastProgressWallMs == 0L) {
@@ -159,7 +223,7 @@ public final class PlaybackWatchdog {
     }
 
     public Action onExplicitStall(long nowMs) {
-        if (userPaused) {
+        if (userPaused || isSilentRenewing(nowMs)) {
             return Action.NONE;
         }
         return triggerReloadIfAllowed(nowMs);

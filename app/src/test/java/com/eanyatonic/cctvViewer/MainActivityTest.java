@@ -462,4 +462,146 @@ public class MainActivityTest {
 
         controller.destroy();
     }
+
+    @Test
+    public void schedulesAndExecutesProactiveSilentRenewalWithGuardsAndFallback() {
+        ActivityController<MainActivity> controller =
+                Robolectric.buildActivity(MainActivity.class).create().start().resume().visible();
+        MainActivity activity = controller.get();
+        WebView wv = activity.findViewById(R.id.webView1);
+        ShadowWebView shadowWv = Shadows.shadowOf(wv);
+        WebViewClient wvc = shadowWv.getWebViewClient();
+        WebChromeClient wcc = shadowWv.getWebChromeClient();
+        MainActivity.VideoBridge bridge = activity.new VideoBridge();
+
+        // Exercise progress callback early injection on Yangshipin
+        wcc.onProgressChanged(wv, 5);
+        wcc.onProgressChanged(wv, 30);
+
+        // Invalid / stale / out-of-bounds intervals must not schedule
+        int gen = activity.currentLoadGeneration();
+        bridge.onStreamRenewInterval("not-a-number", 14_400L);
+        bridge.onStreamRenewInterval(String.valueOf(gen + 99), 14_400L);
+        bridge.onStreamRenewInterval(String.valueOf(gen), 0L);
+        bridge.onStreamRenewInterval(String.valueOf(gen), 299L);
+        bridge.onStreamRenewInterval(String.valueOf(gen), 86_401L);
+        ShadowLooper.idleMainLooper();
+        assertFalse(activity.hasPendingProactiveRenew());
+
+        // Valid interval schedules proactive silent renewal and cancels on user pause
+        bridge.onStreamRenewInterval(String.valueOf(gen), 360L);
+        ShadowLooper.idleMainLooper();
+        assertTrue(activity.hasPendingProactiveRenew());
+
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // user pause -> cancels timer
+        assertFalse(activity.hasPendingProactiveRenew());
+        // Interval reported while user-paused is ignored
+        bridge.onStreamRenewInterval(String.valueOf(gen), 360L);
+        ShadowLooper.idleMainLooper();
+        assertFalse(activity.hasPendingProactiveRenew());
+        // Unpause
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+
+        // Switching channel cancels scheduled renewal
+        bridge.onStreamRenewInterval(String.valueOf(gen), 300L);
+        ShadowLooper.idleMainLooper();
+        assertTrue(activity.hasPendingProactiveRenew());
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertFalse(activity.hasPendingProactiveRenew());
+        ShadowLooper.idleMainLooper(300, TimeUnit.MILLISECONDS);
+        gen = activity.currentLoadGeneration();
+
+        // CCTV.com source does not need proactive renewal and ignores renew intervals
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // switch YSP -> CCTV
+        assertEquals(StreamSource.CCTV, activity.activeSource(1));
+        bridge.onStreamRenewInterval(String.valueOf(activity.currentLoadGeneration()), 14_400L);
+        ShadowLooper.idleMainLooper();
+        assertFalse(activity.hasPendingProactiveRenew());
+
+        // Switch back to Yangshipin
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // CCTV -> YSP
+        assertEquals(StreamSource.YANGSHIPIN, activity.activeSource(1));
+        gen = activity.currentLoadGeneration();
+
+        // Happy path: proactive renewal fires 120s before expiry, suppresses alarms, completes silently
+        ShadowToast.reset();
+        bridge.onStreamRenewInterval(String.valueOf(gen), 300L);
+        ShadowLooper.idleMainLooper();
+        assertTrue(activity.hasPendingProactiveRenew());
+
+        // Simulate healthy playback advancing across 180s until proactive renewal fires
+        double mediaTime = 1.0;
+        for (int sec = 0; sec < 180; sec += 10) {
+            bridge.onPlaybackHeartbeat(String.valueOf(gen), mediaTime, false, false, false);
+            mediaTime += 10.0;
+            ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
+        }
+        assertFalse(activity.hasPendingProactiveRenew());
+        assertTrue(activity.isSilentRenewInProgress());
+
+        // False stall & HTTP 403 alarms during renewal are suppressed
+        bridge.onStreamStalled(String.valueOf(gen), "error");
+        WebResourceRequest expiredReq = mock(WebResourceRequest.class);
+        when(expiredReq.getUrl()).thenReturn(Uri.parse("https://hlsliveali-cdn.ysp.cctv.cn/abc/live.m3u8"));
+        WebResourceResponse forbidden = new WebResourceResponse(
+                "text/plain", "utf-8", 403, "Forbidden", Collections.emptyMap(), null);
+        wvc.onReceivedHttpError(wv, expiredReq, forbidden);
+        wvc.onReceivedHttpError(wv, expiredReq, forbidden);
+        ShadowLooper.idleMainLooper();
+        assertEquals(gen, activity.currentLoadGeneration());
+
+        // Renewal completes in-place with zero toast and zero reload
+        bridge.onSilentRenewResult("bad", true, "ok");
+        bridge.onSilentRenewResult(String.valueOf(gen + 99), true, "ok");
+        bridge.onSilentRenewResult(String.valueOf(gen), true, "ok");
+        ShadowLooper.idleMainLooper();
+        assertFalse(activity.isSilentRenewInProgress());
+        assertEquals(gen, activity.currentLoadGeneration());
+        assertNull(ShadowToast.getTextOfLatestToast());
+
+        // Failure path: JS reports failure -> falls back to watchdog reload
+        bridge.onStreamRenewInterval(String.valueOf(gen), 300L);
+        ShadowLooper.idleMainLooper();
+        for (int sec = 0; sec < 180; sec += 10) {
+            bridge.onPlaybackHeartbeat(String.valueOf(gen), mediaTime, false, false, false);
+            mediaTime += 10.0;
+            ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
+        }
+        assertTrue(activity.isSilentRenewInProgress());
+        bridge.onSilentRenewResult(String.valueOf(gen), false, "resume-timeout");
+        ShadowLooper.idleMainLooper();
+        assertTrue(activity.currentLoadGeneration() > gen);
+        assertEquals("直播流已过期，正在自动刷新…", ShadowToast.getTextOfLatestToast());
+
+        // Native timeout fallback when JS never calls back
+        gen = activity.currentLoadGeneration();
+        bridge.onStreamRenewInterval(String.valueOf(gen), 300L);
+        ShadowLooper.idleMainLooper();
+        for (int sec = 0; sec < 180; sec += 10) {
+            bridge.onPlaybackHeartbeat(String.valueOf(gen), mediaTime, false, false, false);
+            mediaTime += 10.0;
+            ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
+        }
+        assertTrue(activity.isSilentRenewInProgress());
+        ShadowLooper.idleMainLooper(12, TimeUnit.SECONDS);
+        assertTrue(activity.currentLoadGeneration() > gen);
+
+        // Background stop cancels pending proactive renewal
+        gen = activity.currentLoadGeneration();
+        bridge.onStreamRenewInterval(String.valueOf(gen), 300L);
+        ShadowLooper.idleMainLooper();
+        assertTrue(activity.hasPendingProactiveRenew());
+        controller.pause().stop();
+        assertFalse(activity.hasPendingProactiveRenew());
+
+        controller.destroy();
+    }
 }

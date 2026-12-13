@@ -41,6 +41,8 @@ public final class PageScripts {
                 + "if(!target)return 'fallback';"
                 + "var oldV=document.querySelector('video');"
                 + "var oldSrc=oldV?oldV.src:'';"
+                + "if(window.__silentRenewTimer){clearInterval(window.__silentRenewTimer);window.__silentRenewTimer=null;}"
+                + "window.__silentRenewing=false;"
                 + "window.__hotSwitching=true;"
                 + "window.__gen=" + gen + ";"
                 + "tva.changeTV(target);"
@@ -63,7 +65,7 @@ public final class PageScripts {
                 + "v.style.setProperty('z-index','2147483647','important');"
                 + "if(!v.__cctvHooked){v.__cctvHooked=true;"
                 + "['error','ended'].forEach(function(ev){v.addEventListener(ev,function(){"
-                + "if(window.__hotSwitching)return;"
+                + "if(window.__hotSwitching||window.__silentRenewing)return;"
                 + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__gen),ev);}catch(e){}"
                 + "});});}"
                 + "}catch(e){}}"
@@ -86,6 +88,179 @@ public final class PageScripts {
                 + "},150);"
                 + "return 'ok';"
                 + "}catch(e){return 'fallback';}"
+                + "})();";
+    }
+
+    /**
+     * Observes Yangshipin {@code player-api.yangshipin.cn/v1/player/get_live_info} responses
+     * via both XHR and {@code fetch} to extract the server-supplied {@code vkey_renew_interval}
+     * (in seconds) and report it to native via {@code CctvBridge.onStreamRenewInterval}.
+     * Idempotent and strictly ES5 for legacy Chromium WebView compatibility.
+     */
+    public static final String YSP_RENEW_OBSERVER_JS =
+            """
+                    (function () {
+                        if (location.hostname.indexOf('yangshipin.cn') < 0) return;
+                        if (window.__yspRenewHooked) return;
+                        window.__yspRenewHooked = true;
+                        function isLiveInfoUrl(u) {
+                            return typeof u === 'string' && u.indexOf('get_live_info') >= 0;
+                        }
+                        function findInterval(obj, depth) {
+                            if (!obj || depth > 4) return 0;
+                            if (typeof obj === 'string') {
+                                if (obj.indexOf('vkey_renew_interval') >= 0) {
+                                    try { return findInterval(JSON.parse(obj), depth + 1); } catch (e) {}
+                                }
+                                return 0;
+                            }
+                            if (typeof obj !== 'object') return 0;
+                            if (obj.vkey_renew_interval !== undefined && obj.vkey_renew_interval !== null) {
+                                var n = Number(obj.vkey_renew_interval);
+                                if (isFinite(n) && n > 0) return Math.floor(n);
+                            }
+                            if (obj.data !== undefined && obj.data !== null) {
+                                var d = findInterval(obj.data, depth + 1);
+                                if (d > 0) return d;
+                            }
+                            return 0;
+                        }
+                        function reportText(text) {
+                            try {
+                                if (!text || text.indexOf('vkey_renew_interval') < 0) return;
+                                var sec = 0;
+                                try { sec = findInterval(JSON.parse(text), 0); } catch (e) {}
+                                if (!(sec > 0)) {
+                                    var m = text.match(/\\\\?"vkey_renew_interval\\\\?"\\s*:\\s*\\\\?"?(\\d+)\\\\?"?/);
+                                    if (m && m[1]) sec = parseInt(m[1], 10);
+                                }
+                                if (sec > 0 && isFinite(sec) && window.CctvBridge
+                                        && window.CctvBridge.onStreamRenewInterval
+                                        && window.__gen !== undefined) {
+                                    window.CctvBridge.onStreamRenewInterval(String(window.__gen), sec);
+                                }
+                            } catch (e) {}
+                        }
+                        if (window.XMLHttpRequest && XMLHttpRequest.prototype) {
+                            var origOpen = XMLHttpRequest.prototype.open;
+                            var origSend = XMLHttpRequest.prototype.send;
+                            XMLHttpRequest.prototype.open = function (method, url) {
+                                try { this.__yspUrl = typeof url === 'string' ? url : String(url || ''); } catch (e) {}
+                                return origOpen.apply(this, arguments);
+                            };
+                            XMLHttpRequest.prototype.send = function () {
+                                try {
+                                    if (isLiveInfoUrl(this.__yspUrl) && !this.__yspRenewListening) {
+                                        this.__yspRenewListening = true;
+                                        this.addEventListener('load', function () {
+                                            try {
+                                                if (!this.responseType || this.responseType === 'text') {
+                                                    reportText(this.responseText);
+                                                } else if (this.responseType === 'json' && this.response) {
+                                                    reportText(JSON.stringify(this.response));
+                                                }
+                                            } catch (e) {}
+                                        });
+                                    }
+                                } catch (e) {}
+                                return origSend.apply(this, arguments);
+                            };
+                        }
+                        if (typeof window.fetch === 'function') {
+                            var origFetch = window.fetch;
+                            window.fetch = function (input) {
+                                var reqUrl = '';
+                                try {
+                                    reqUrl = typeof input === 'string'
+                                        ? input : (input && input.url ? String(input.url) : '');
+                                } catch (e) {}
+                                var p = origFetch.apply(this, arguments);
+                                try {
+                                    if (isLiveInfoUrl(reqUrl) && p && typeof p.then === 'function') {
+                                        p.then(function (resp) {
+                                            try {
+                                                if (resp && typeof resp.clone === 'function') {
+                                                    resp.clone().text().then(reportText, function () {});
+                                                }
+                                            } catch (e) {}
+                                        }, function () {});
+                                    }
+                                } catch (e) {}
+                                return p;
+                            };
+                        }
+                    })();
+                    """;
+
+    /**
+     * Renews the active Yangshipin live stream in-place via {@code tva.init()} without full page
+     * reload or WASM recompile, suppressing stall alarms until the renewed video resumes.
+     * Returns {@code "ok"} when renewal polling starts, or {@code "fallback"} if {@code tva.init}
+     * is unavailable or throws synchronously.
+     */
+    public static String yspSilentRenewJs(int gen) {
+        return "(function(){"
+                + "try{"
+                + "var app=document.querySelector('#app');"
+                + "var root=app&&app.__vue__;"
+                + "if(!root)return 'fallback';"
+                + "var tva=null;"
+                + "function walk(vm){if(!vm||tva)return;"
+                + "if(vm.$options&&vm.$options.methods&&vm.$options.methods.changeTV){tva=vm;return;}"
+                + "var ch=vm.$children||[];for(var i=0;i<ch.length;i++)walk(ch[i]);}"
+                + "walk(root);"
+                + "if(!tva||typeof tva.init!=='function')return 'fallback';"
+                + "var oldV=window.__tvActiveVideo||document.querySelector('video');"
+                + "var oldSrc=oldV?(oldV.src||''):'';"
+                + "var oldTime=oldV?Number(oldV.currentTime||0):0;"
+                + "if(window.__silentRenewTimer){clearInterval(window.__silentRenewTimer);window.__silentRenewTimer=null;}"
+                + "window.__silentRenewing=true;"
+                + "window.__gen=" + gen + ";"
+                + "try{tva.init();}catch(initErr){window.__silentRenewing=false;return 'fallback';}"
+                + "var t0=Date.now();var done=false;"
+                + "function styleAndHook(v){"
+                + "try{v.muted=false;v.volume=1;"
+                + "if(v.currentTime<0.05&&v.buffered&&v.buffered.length>0){"
+                + "var bs=v.buffered.start(0);if(bs>0&&bs<0.5){v.currentTime=bs+0.02;}}"
+                + "v.style.setProperty('position','fixed','important');"
+                + "v.style.setProperty('top','0','important');"
+                + "v.style.setProperty('left','0','important');"
+                + "v.style.setProperty('width','100vw','important');"
+                + "v.style.setProperty('height','100vh','important');"
+                + "v.style.setProperty('object-fit','contain','important');"
+                + "v.style.setProperty('background','#000','important');"
+                + "v.style.setProperty('z-index','2147483647','important');"
+                + "if(!v.__cctvHooked){v.__cctvHooked=true;"
+                + "['error','ended'].forEach(function(ev){v.addEventListener(ev,function(){"
+                + "if(window.__hotSwitching||window.__silentRenewing)return;"
+                + "try{if(window.CctvBridge)window.CctvBridge.onStreamStalled(String(window.__gen),ev);}catch(e){}"
+                + "});});}"
+                + "}catch(e){}}"
+                + "function finish(ok,v,reason){"
+                + "if(done)return;done=true;"
+                + "if(window.__silentRenewTimer){clearInterval(window.__silentRenewTimer);window.__silentRenewTimer=null;}"
+                + "window.__silentRenewing=false;"
+                + "if(ok&&v){window.__tvActiveVideo=v;styleAndHook(v);}"
+                + "try{if(window.CctvBridge&&window.CctvBridge.onSilentRenewResult){"
+                + "window.CctvBridge.onSilentRenewResult(String(" + gen + "),!!ok,reason||'');"
+                + "}}catch(e){}}"
+                + "window.__silentRenewTimer=setInterval(function(){"
+                + "if(window.__gen!==" + gen + "){"
+                + "if(window.__silentRenewTimer){clearInterval(window.__silentRenewTimer);window.__silentRenewTimer=null;}"
+                + "window.__silentRenewing=false;done=true;return;}"
+                + "var vs=document.querySelectorAll('video');var v=null;"
+                + "for(var i=0;i<vs.length;i++){if(vs[i].src&&vs[i].src!==oldSrc){v=vs[i];break;}}"
+                + "if(!v)v=vs[0]||null;"
+                + "var changed=!!(v&&((v.src&&v.src!==oldSrc)"
+                + "||(oldTime>5&&v.currentTime>0&&v.currentTime<oldTime-2)));"
+                + "if(v&&changed){styleAndHook(v);if(v.paused&&v.readyState>=2){try{v.play();}catch(e){}}}"
+                + "if(changed&&v.videoWidth>0&&v.currentTime>0&&!v.paused&&v.readyState>=2){"
+                + "finish(true,v,'ok');return;}"
+                + "if(Date.now()-t0>10000){"
+                + "finish(false,v,changed?'resume-timeout':'src-unchanged');}"
+                + "},150);"
+                + "return 'ok';"
+                + "}catch(e){window.__silentRenewing=false;return 'fallback';}"
                 + "})();";
     }
 
@@ -224,7 +399,7 @@ public final class PageScripts {
                             }
                             window.__tvHealthTimer = setInterval(function () {
                                 try {
-                                    if (window.__hotSwitching) return;
+                                    if (window.__hotSwitching || window.__silentRenewing) return;
                                     activeVideo = findActiveVideo();
                                     window.__tvActiveVideo = activeVideo;
                                     if (!window.CctvBridge) return;
@@ -287,7 +462,7 @@ public final class PageScripts {
                                 });
                             ['error', 'ended'].forEach(function (ev) {
                                 v.addEventListener(ev, function () {
-                                    if (window.__hotSwitching) return;
+                                    if (window.__hotSwitching || window.__silentRenewing) return;
                                     try {
                                         if (window.CctvBridge) {
                                             window.CctvBridge.onStreamStalled(String(window.__gen), ev);

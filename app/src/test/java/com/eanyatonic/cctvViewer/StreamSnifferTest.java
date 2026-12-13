@@ -35,6 +35,7 @@ public class StreamSnifferTest {
         assertTrue(StreamSniffer.shouldBlock("https://aatc-api.yangshipin.cn/kvcollect"));
         assertTrue(StreamSniffer.shouldBlock("https://btrace.yangshipin.cn/kvcollect?BossId=3101"));
         assertTrue(StreamSniffer.shouldBlock("https://pcsite.ysp.cctv.cn/kvcollect"));
+        assertTrue(StreamSniffer.shouldBlock("https://p.data.cctv.com/beacon?v=1"));
         assertTrue(StreamSniffer.shouldBlock("https://example.com/h5trace/ping"));
         assertTrue(StreamSniffer.shouldBlock("https://js.player.cntv.cn/creator/html5player_analysis_lib.js"));
         assertTrue(StreamSniffer.shouldBlock("https://www.cctv.com/js/cntv_Advertise.js"));
@@ -122,6 +123,7 @@ public class StreamSnifferTest {
         assertTrue(StreamSniffer.isTelemetryApi("https://aatc-api.yangshipin.cn/kvcollect"));
         assertTrue(StreamSniffer.isTelemetryApi("https://btrace.yangshipin.cn/x"));
         assertTrue(StreamSniffer.isTelemetryApi("https://pcsite.ysp.cctv.cn/y"));
+        assertTrue(StreamSniffer.isTelemetryApi("https://p.data.cctv.com/report"));
         assertFalse(StreamSniffer.isTelemetryApi("https://s.yangshipin.cn/logo.png"));
 
         // With explicit Origin -> echo origin + Allow-Credentials: true (required for withCredentials XHR)

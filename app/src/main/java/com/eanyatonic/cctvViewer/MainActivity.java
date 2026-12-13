@@ -108,6 +108,9 @@ public class MainActivity extends AppCompatActivity {
     private final Runnable hideOverlayRunnable = () -> epgOverlay.setVisibility(View.GONE);
     private final PlaybackWatchdog playbackWatchdog = new PlaybackWatchdog();
     private static final long SILENT_WATCHDOG_INTERVAL_MS = 15_000L;
+    private static final long SILENT_RENEW_NATIVE_TIMEOUT_MS = 12_000L;
+    private Runnable proactiveRenewRunnable;
+    private Runnable silentRenewTimeoutRunnable;
     private final Runnable silentWatchdogRunnable = new Runnable() {
         @Override
         public void run() {
@@ -480,8 +483,13 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageStarted(WebView wv, String url, Bitmap favicon) {
                 if (!Objects.equals(url, "about:blank")) {
+                    final int gen = loadGeneration.get();
                     if (legacyChromiumMse) {
                         wv.evaluateJavascript(PageScripts.LEGACY_MSE_DTS_FIX_JS, value -> { });
+                    }
+                    wv.evaluateJavascript(PageScripts.genAssignment(gen), null);
+                    if (url != null && url.contains("yangshipin.cn")) {
+                        wv.evaluateJavascript(PageScripts.YSP_RENEW_OBSERVER_JS, value -> { });
                     }
                     wv.evaluateJavascript(PageScripts.PAGE_CLEANUP_JS, value -> { });
                 }
@@ -501,11 +509,30 @@ public class MainActivity extends AppCompatActivity {
                     wv.evaluateJavascript(PageScripts.LEGACY_MSE_DTS_FIX_JS, null);
                 }
                 wv.evaluateJavascript(PageScripts.genAssignment(gen), null);
+                if (url != null && url.contains("yangshipin.cn")) {
+                    wv.evaluateJavascript(PageScripts.YSP_RENEW_OBSERVER_JS, value -> { });
+                }
                 wv.evaluateJavascript(PageScripts.VIDEO_READY_JS, value -> { });
             }
         });
 
         view.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int newProgress) {
+                super.onProgressChanged(view, newProgress);
+                if (activityDestroyed || pausedInBackground || newProgress < 10) {
+                    return;
+                }
+                if (enableNativePlayer && !skipNativeForCurrentLoad && sniffedForGeneration.get()) {
+                    return;
+                }
+                if (currentPageUrl.contains("yangshipin.cn")) {
+                    final int gen = loadGeneration.get();
+                    view.evaluateJavascript(PageScripts.genAssignment(gen), null);
+                    view.evaluateJavascript(PageScripts.YSP_RENEW_OBSERVER_JS, null);
+                }
+            }
+
             @Override
             public void onShowCustomView(View customView, CustomViewCallback cb) {
                 if (customFullscreenView != null) {
@@ -618,6 +645,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         // 立刻停掉、清空并冻结嗅探 WebView（onPause + pauseTimers），将 Chromium CPU 压到 ~0%
+        cancelProactiveRenew();
         freezeSnifferWebView(snifferView);
         if (CoreText != null) {
             CoreText.setText("原生 ExoPlayer（硬件直出）");
@@ -664,10 +692,16 @@ public class MainActivity extends AppCompatActivity {
                             if (nativeLivePlayer != null && nativeLivePlayer.isActive()) {
                                 boolean playing = nativeLivePlayer.togglePlayPause();
                                 playbackWatchdog.setUserPaused(!playing, SystemClock.elapsedRealtime());
+                                if (!playing) {
+                                    cancelProactiveRenew();
+                                }
                                 Toast.makeText(this, playing ? "继续播放" : "已暂停", Toast.LENGTH_SHORT).show();
                             } else {
                                 boolean nextPaused = !playbackWatchdog.isUserPaused();
                                 playbackWatchdog.setUserPaused(nextPaused, SystemClock.elapsedRealtime());
+                                if (nextPaused) {
+                                    cancelProactiveRenew();
+                                }
                                 getCurrentWebview().evaluateJavascript(
                                         activeSource(currentLiveIndex).togglePlayJs(), null);
                             }
@@ -1432,6 +1466,7 @@ public class MainActivity extends AppCompatActivity {
         }
         ChannelCatalog.Channel ch = ChannelCatalog.get(currentLiveIndex);
         if (ch != null) {
+            cancelProactiveRenew();
             playbackWatchdog.onChannelLoadStarted(SystemClock.elapsedRealtime());
             final int gen = loadGeneration.incrementAndGet();
             sniffedForGeneration.set(false);
@@ -1584,6 +1619,7 @@ public class MainActivity extends AppCompatActivity {
         activeFallbackSource = null;
         saveCurrentLiveIndex();
         switchPending = true;
+        cancelProactiveRenew();
         String sourceLabel = activeSource(idx).label();
         ((TextView) findViewById(R.id.loadingText)).setText("正在切换到 " + ch.displayName + "（" + sourceLabel + "）");
         loadingOverlay.setVisibility(View.VISIBLE);
@@ -1675,6 +1711,125 @@ public class MainActivity extends AppCompatActivity {
                 applyWatchdogAction(action, reason != null ? reason : "stalled");
             });
         }
+
+        @android.webkit.JavascriptInterface
+        public void onStreamRenewInterval(String genStr, long renewIntervalSec) {
+            final int g;
+            try {
+                g = Integer.parseInt(genStr);
+            } catch (Exception e) {
+                return;
+            }
+            handler.post(() -> scheduleProactiveRenew(g, renewIntervalSec));
+        }
+
+        @android.webkit.JavascriptInterface
+        public void onSilentRenewResult(String genStr, boolean success, String reason) {
+            final int g;
+            try {
+                g = Integer.parseInt(genStr);
+            } catch (Exception e) {
+                return;
+            }
+            handler.post(() -> handleSilentRenewOutcome(g, success, reason));
+        }
+    }
+
+    private void cancelProactiveRenewTimer() {
+        if (proactiveRenewRunnable != null) {
+            handler.removeCallbacks(proactiveRenewRunnable);
+            proactiveRenewRunnable = null;
+        }
+    }
+
+    private void cancelSilentRenewTimeout() {
+        if (silentRenewTimeoutRunnable != null) {
+            handler.removeCallbacks(silentRenewTimeoutRunnable);
+            silentRenewTimeoutRunnable = null;
+        }
+    }
+
+    private void cancelProactiveRenew() {
+        cancelProactiveRenewTimer();
+        cancelSilentRenewTimeout();
+    }
+
+    boolean hasPendingProactiveRenew() {
+        return proactiveRenewRunnable != null;
+    }
+
+    boolean isSilentRenewInProgress() {
+        return playbackWatchdog.isSilentRenewing(SystemClock.elapsedRealtime());
+    }
+
+    void scheduleProactiveRenew(int gen, long renewIntervalSec) {
+        if (activityDestroyed || switchPending || pausedInBackground || gen != loadGeneration.get()) {
+            return;
+        }
+        if (playbackWatchdog.isUserPaused() || (nativeLivePlayer != null && nativeLivePlayer.isActive())) {
+            return;
+        }
+        if (activeSource(currentLiveIndex) != StreamSource.YANGSHIPIN) {
+            return;
+        }
+        long delayMs = PlaybackWatchdog.computeProactiveRenewDelayMs(renewIntervalSec);
+        if (delayMs < 0L) {
+            Log.w(TAG, "Ignoring out-of-bounds vkey_renew_interval=" + renewIntervalSec
+                    + "s gen=" + gen + "; relying on reactive watchdog");
+            return;
+        }
+        cancelProactiveRenewTimer();
+        Log.i(TAG, "Captured Yangshipin vkey_renew_interval=" + renewIntervalSec
+                + "s gen=" + gen + ", scheduling proactive silent renewal in " + (delayMs / 1000L) + "s");
+        proactiveRenewRunnable = () -> {
+            proactiveRenewRunnable = null;
+            triggerProactiveSilentRenew(gen);
+        };
+        handler.postDelayed(proactiveRenewRunnable, delayMs);
+    }
+
+    void triggerProactiveSilentRenew(int gen) {
+        if (activityDestroyed || switchPending || pausedInBackground || gen != loadGeneration.get()) {
+            return;
+        }
+        if (playbackWatchdog.isUserPaused() || (nativeLivePlayer != null && nativeLivePlayer.isActive())) {
+            return;
+        }
+        if (activeSource(currentLiveIndex) != StreamSource.YANGSHIPIN || webView1 == null || webViewPaused) {
+            return;
+        }
+        Log.i(TAG, "Triggering proactive silent Yangshipin renewal (tva.init) gen=" + gen);
+        playbackWatchdog.onSilentRenewStarted(SystemClock.elapsedRealtime());
+        cancelSilentRenewTimeout();
+        silentRenewTimeoutRunnable = () -> {
+            silentRenewTimeoutRunnable = null;
+            handleSilentRenewOutcome(gen, false, "native-timeout");
+        };
+        handler.postDelayed(silentRenewTimeoutRunnable, SILENT_RENEW_NATIVE_TIMEOUT_MS);
+        webView1.evaluateJavascript(PageScripts.yspSilentRenewJs(gen), result -> {
+            if (activityDestroyed || gen != loadGeneration.get()) {
+                return;
+            }
+            if (!"\"ok\"".equals(result)) {
+                handleSilentRenewOutcome(gen, false, "init-unavailable");
+            }
+        });
+    }
+
+    void handleSilentRenewOutcome(int gen, boolean success, String reason) {
+        if (activityDestroyed || switchPending || pausedInBackground || gen != loadGeneration.get()) {
+            return;
+        }
+        cancelSilentRenewTimeout();
+        if (success) {
+            Log.i(TAG, "Proactive silent Yangshipin renewal succeeded in-place gen=" + gen);
+            playbackWatchdog.onSilentRenewSucceeded(SystemClock.elapsedRealtime());
+            return;
+        }
+        Log.w(TAG, "Proactive silent Yangshipin renewal failed (" + reason + ") gen=" + gen
+                + ", falling back to watchdog reload");
+        PlaybackWatchdog.Action action = playbackWatchdog.onSilentRenewFailed(SystemClock.elapsedRealtime());
+        applyWatchdogAction(action, "silent-renew-" + (reason != null ? reason : "failed"));
     }
 
     void applyWatchdogAction(PlaybackWatchdog.Action action, String reason) {
@@ -1857,6 +2012,7 @@ public class MainActivity extends AppCompatActivity {
         super.onStop();
         if (!isChangingConfigurations()) {
             pausedInBackground = true;
+            cancelProactiveRenew();
             handler.removeCallbacks(silentWatchdogRunnable);
             loadGeneration.incrementAndGet();
             if (nativeLivePlayer != null) {
@@ -1880,6 +2036,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        cancelProactiveRenew();
         clearCustomFullscreenView();
         if (nativeLivePlayer != null) {
             nativeLivePlayer.release();
