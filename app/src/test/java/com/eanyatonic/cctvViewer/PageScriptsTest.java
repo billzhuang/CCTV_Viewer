@@ -25,6 +25,8 @@ public class PageScriptsTest {
         assertTrue(PageScripts.YSP_RENEW_OBSERVER_JS.contains("XMLHttpRequest"));
         assertTrue(PageScripts.YSP_RENEW_OBSERVER_JS.contains("window.fetch"));
         assertTrue(PageScripts.YSP_RENEW_OBSERVER_JS.contains("CctvBridge.onStreamRenewInterval"));
+        assertTrue(PageScripts.YSP_RENEW_OBSERVER_JS.contains("this.__yspReqGen = window.__gen"));
+        assertTrue(PageScripts.YSP_RENEW_OBSERVER_JS.contains("var reqGen = window.__gen"));
         assertFalse(PageScripts.YSP_RENEW_OBSERVER_JS.contains("14400"));
         assertTrue(PageScripts.YSP_TOGGLE_PLAY_JS.contains("querySelector('video')"));
         assertTrue(PageScripts.CCTV_FULLSCREEN_JS.contains("player_pagefullscreen_yes_player"));
@@ -33,6 +35,7 @@ public class PageScriptsTest {
         assertTrue(hot.contains("changeTV"));
         assertTrue(hot.contains("600001800"));
         assertTrue(hot.contains("window.__gen=1;"));
+        assertTrue(hot.contains("if(window.__gen!==1){"));
         assertTrue(hot.indexOf("window.__hotSwitching=true;") < hot.indexOf("window.__gen=1;"));
         assertTrue(hot.contains("window.__tvActiveVideo=v;"));
         assertTrue(PageScripts.yspHotSwitchJs(null, 0).contains("''"));

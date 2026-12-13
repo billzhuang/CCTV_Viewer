@@ -488,7 +488,8 @@ public class MainActivityTest {
         ShadowLooper.idleMainLooper();
         assertFalse(activity.hasPendingProactiveRenew());
 
-        // Valid interval schedules proactive silent renewal and cancels on user pause
+        // Valid interval schedules proactive silent renewal, pauses timer on user pause,
+        // and re-arms with remaining delay when user unpauses
         bridge.onStreamRenewInterval(String.valueOf(gen), 360L);
         ShadowLooper.idleMainLooper();
         assertTrue(activity.hasPendingProactiveRenew());
@@ -496,17 +497,36 @@ public class MainActivityTest {
         press(activity, KeyEvent.KEYCODE_MENU);
         press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
         press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
-        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // user pause -> cancels timer
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // user pause -> pauses timer
         assertFalse(activity.hasPendingProactiveRenew());
         // Interval reported while user-paused is ignored
         bridge.onStreamRenewInterval(String.valueOf(gen), 360L);
         ShadowLooper.idleMainLooper();
         assertFalse(activity.hasPendingProactiveRenew());
-        // Unpause
+        // Unpause before deadline -> timer automatically re-armed
+        ShadowLooper.idleMainLooper(10, TimeUnit.SECONDS);
         press(activity, KeyEvent.KEYCODE_MENU);
         press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
         press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertTrue(activity.hasPendingProactiveRenew());
+
+        // Pause past deadline -> unpausing triggers silent renewal immediately
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // user pause
+        assertFalse(activity.hasPendingProactiveRenew());
+        ShadowLooper.idleMainLooper(240, TimeUnit.SECONDS);
+        assertFalse(activity.isSilentRenewInProgress());
+        press(activity, KeyEvent.KEYCODE_MENU);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_RIGHT);
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // unpause past deadline -> immediate renew
+        assertTrue(activity.isSilentRenewInProgress());
+        bridge.onSilentRenewResult(String.valueOf(gen), true, "ok");
+        ShadowLooper.idleMainLooper();
+        assertFalse(activity.isSilentRenewInProgress());
 
         // Switching channel cancels scheduled renewal
         bridge.onStreamRenewInterval(String.valueOf(gen), 300L);

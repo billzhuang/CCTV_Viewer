@@ -72,6 +72,9 @@ public final class PageScripts {
                 + "try{if(window.CctvBridge)window.CctvBridge.onVideoReady(String(window.__gen));}catch(e){}"
                 + "}"
                 + "window.__hotSwitchTimer=setInterval(function(){"
+                + "if(window.__gen!==" + gen + "){"
+                + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);window.__hotSwitchTimer=null;}"
+                + "window.__hotSwitching=false;done=true;return;}"
                 + "var vs=document.querySelectorAll('video');var v=null;"
                 + "for(var i=0;i<vs.length;i++){if(vs[i].src&&vs[i].src!==oldSrc){v=vs[i];break;}}"
                 + "if(!v)v=vs[0]||null;"
@@ -125,7 +128,7 @@ public final class PageScripts {
                             }
                             return 0;
                         }
-                        function reportText(text) {
+                        function reportText(text, reqGen) {
                             try {
                                 if (!text || text.indexOf('vkey_renew_interval') < 0) return;
                                 var sec = 0;
@@ -134,10 +137,11 @@ public final class PageScripts {
                                     var m = text.match(/\\\\?"vkey_renew_interval\\\\?"\\s*:\\s*\\\\?"?(\\d+)\\\\?"?/);
                                     if (m && m[1]) sec = parseInt(m[1], 10);
                                 }
+                                var g = (reqGen !== undefined && reqGen !== null) ? reqGen : window.__gen;
                                 if (sec > 0 && isFinite(sec) && window.CctvBridge
                                         && window.CctvBridge.onStreamRenewInterval
-                                        && window.__gen !== undefined) {
-                                    window.CctvBridge.onStreamRenewInterval(String(window.__gen), sec);
+                                        && g !== undefined) {
+                                    window.CctvBridge.onStreamRenewInterval(String(g), sec);
                                 }
                             } catch (e) {}
                         }
@@ -150,14 +154,15 @@ public final class PageScripts {
                             };
                             XMLHttpRequest.prototype.send = function () {
                                 try {
+                                    this.__yspReqGen = window.__gen;
                                     if (isLiveInfoUrl(this.__yspUrl) && !this.__yspRenewListening) {
                                         this.__yspRenewListening = true;
                                         this.addEventListener('load', function () {
                                             try {
                                                 if (!this.responseType || this.responseType === 'text') {
-                                                    reportText(this.responseText);
+                                                    reportText(this.responseText, this.__yspReqGen);
                                                 } else if (this.responseType === 'json' && this.response) {
-                                                    reportText(JSON.stringify(this.response));
+                                                    reportText(JSON.stringify(this.response), this.__yspReqGen);
                                                 }
                                             } catch (e) {}
                                         });
@@ -170,6 +175,7 @@ public final class PageScripts {
                             var origFetch = window.fetch;
                             window.fetch = function (input) {
                                 var reqUrl = '';
+                                var reqGen = window.__gen;
                                 try {
                                     reqUrl = typeof input === 'string'
                                         ? input : (input && input.url ? String(input.url) : '');
@@ -180,7 +186,9 @@ public final class PageScripts {
                                         p.then(function (resp) {
                                             try {
                                                 if (resp && typeof resp.clone === 'function') {
-                                                    resp.clone().text().then(reportText, function () {});
+                                                    resp.clone().text().then(function (txt) {
+                                                        reportText(txt, reqGen);
+                                                    }, function () {});
                                                 }
                                             } catch (e) {}
                                         }, function () {});

@@ -111,6 +111,8 @@ public class MainActivity extends AppCompatActivity {
     private static final long SILENT_RENEW_NATIVE_TIMEOUT_MS = 12_000L;
     private Runnable proactiveRenewRunnable;
     private Runnable silentRenewTimeoutRunnable;
+    private long proactiveRenewDeadlineMs = 0L;
+    private int proactiveRenewGen = -1;
     private final Runnable silentWatchdogRunnable = new Runnable() {
         @Override
         public void run() {
@@ -520,7 +522,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 super.onProgressChanged(view, newProgress);
-                if (activityDestroyed || pausedInBackground || newProgress < 10) {
+                if (activityDestroyed || pausedInBackground || switchPending || newProgress < 10) {
                     return;
                 }
                 if (enableNativePlayer && !skipNativeForCurrentLoad && sniffedForGeneration.get()) {
@@ -700,7 +702,9 @@ public class MainActivity extends AppCompatActivity {
                                 boolean nextPaused = !playbackWatchdog.isUserPaused();
                                 playbackWatchdog.setUserPaused(nextPaused, SystemClock.elapsedRealtime());
                                 if (nextPaused) {
-                                    cancelProactiveRenew();
+                                    pauseProactiveRenewForUserPause();
+                                } else {
+                                    resumeProactiveRenewAfterUserUnpause();
                                 }
                                 getCurrentWebview().evaluateJavascript(
                                         activeSource(currentLiveIndex).togglePlayJs(), null);
@@ -1752,6 +1756,40 @@ public class MainActivity extends AppCompatActivity {
     private void cancelProactiveRenew() {
         cancelProactiveRenewTimer();
         cancelSilentRenewTimeout();
+        proactiveRenewDeadlineMs = 0L;
+        proactiveRenewGen = -1;
+    }
+
+    private void pauseProactiveRenewForUserPause() {
+        cancelProactiveRenewTimer();
+        cancelSilentRenewTimeout();
+    }
+
+    private void resumeProactiveRenewAfterUserUnpause() {
+        int gen = loadGeneration.get();
+        if (activityDestroyed || switchPending || pausedInBackground
+                || playbackWatchdog.isUserPaused()
+                || (nativeLivePlayer != null && nativeLivePlayer.isActive())
+                || activeSource(currentLiveIndex) != StreamSource.YANGSHIPIN) {
+            return;
+        }
+        if (proactiveRenewDeadlineMs <= 0L || proactiveRenewGen != gen) {
+            return;
+        }
+        long remainingMs = proactiveRenewDeadlineMs - SystemClock.elapsedRealtime();
+        if (remainingMs <= 0L) {
+            proactiveRenewDeadlineMs = 0L;
+            triggerProactiveSilentRenew(gen);
+            return;
+        }
+        cancelProactiveRenewTimer();
+        Log.i(TAG, "Resuming proactive silent Yangshipin renewal gen=" + gen
+                + " in " + (remainingMs / 1000L) + "s after user unpause");
+        proactiveRenewRunnable = () -> {
+            proactiveRenewRunnable = null;
+            triggerProactiveSilentRenew(gen);
+        };
+        handler.postDelayed(proactiveRenewRunnable, remainingMs);
     }
 
     boolean hasPendingProactiveRenew() {
@@ -1779,6 +1817,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         cancelProactiveRenewTimer();
+        proactiveRenewDeadlineMs = SystemClock.elapsedRealtime() + delayMs;
+        proactiveRenewGen = gen;
         Log.i(TAG, "Captured Yangshipin vkey_renew_interval=" + renewIntervalSec
                 + "s gen=" + gen + ", scheduling proactive silent renewal in " + (delayMs / 1000L) + "s");
         proactiveRenewRunnable = () -> {
@@ -1798,6 +1838,7 @@ public class MainActivity extends AppCompatActivity {
         if (activeSource(currentLiveIndex) != StreamSource.YANGSHIPIN || webView1 == null || webViewPaused) {
             return;
         }
+        proactiveRenewDeadlineMs = 0L;
         Log.i(TAG, "Triggering proactive silent Yangshipin renewal (tva.init) gen=" + gen);
         playbackWatchdog.onSilentRenewStarted(SystemClock.elapsedRealtime());
         cancelSilentRenewTimeout();
