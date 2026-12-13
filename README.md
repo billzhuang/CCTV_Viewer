@@ -86,6 +86,7 @@
 2. **WASM / JS 磁盘缓存与三层新鲜度保障**：`ScriptDiskCache` 扩展覆盖央视频 `cmg.worker.js` / `hls.cmg.js` / `*.wasm`，支持 URL 变更瞬时失效、10 分钟后台 `ETag` / `Last-Modified` 校验与手动刷新全量清缓。
 3. **R8 极致瘦身与更多埋点屏蔽**：开启 `minifyEnabled` + `shrinkResources`（Release APK 缩至 **2.2 MB**，Sony TV 实测主进程 ~74 MB PSS / 0 KB Swap），新增拦截 `cctvh5-trace` 与央视网 `p.data.cctv.com` 播放埋点。
 4. **稳定性修复与每日契约巡检**：修复 SPA 热切台后的假“直播流已过期”与退后台生命周期释放；新增 GitHub Actions 每日 09:00 自动巡检（`site-optimization-monitor.yml`）监控央视频/央视网前端契约变动。
+5. **新增 3 个超高清节目频道（共 44 个频道）**：在央视频道目录新增免登录可播的 `21 CCTV-4K 超高清`、`22 CCTV-16(4K) 奥林匹克`、`23 CCTV-8K 超高清`（网页端 1080P 蓝光 + 完整 EPG 节目单）。
 
 ### v1.9.1（2026-12-12）
 1. **彻底移除 X5 与冗余依赖**：删除 `X5.zip`、TBS SDK、`:dexopt`、双 WebView、`Glide`、`Leanback`、`MultiDex` 与冗余布局/权限，重构为现代 `FrameLayout` 布局与深色 `Theme.TvPlayer`。

@@ -791,7 +791,7 @@ public class MainActivity extends AppCompatActivity {
                             refreshTopSelection();
                             refreshChannelSelection();
                             setEpgColumnsVisible(true);
-                            populateEpg(SubMenuLocalSelectedIndex + 20);
+                            populateEpg(SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT);
                             fetchSubtitles();
                             break;
                         case 2:
@@ -820,7 +820,8 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
                     int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-                    SubMenuCCTVSelectedIndex = TvStyleHelper.wrapIndex(SubMenuCCTVSelectedIndex, delta, 20);
+                    SubMenuCCTVSelectedIndex = TvStyleHelper.wrapIndex(
+                            SubMenuCCTVSelectedIndex, delta, ChannelCatalog.CCTV_COUNT);
                     SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
                     populateEpg(SubMenuCCTVSelectedIndex);
                     return true;
@@ -848,14 +849,15 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
                     int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-                    SubMenuLocalSelectedIndex = TvStyleHelper.wrapIndex(SubMenuLocalSelectedIndex, delta, 21);
+                    SubMenuLocalSelectedIndex = TvStyleHelper.wrapIndex(
+                            SubMenuLocalSelectedIndex, delta, ChannelCatalog.localCount());
                     SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
-                    populateEpg(SubMenuLocalSelectedIndex + 20);
+                    populateEpg(SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT);
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                         || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
                     // 确认键换台
-                    currentLiveIndex = SubMenuLocalSelectedIndex + 20;
+                    currentLiveIndex = SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT;
                     loadLiveUrl();
                     saveCurrentLiveIndex();
                     showChannelList();
@@ -1008,7 +1010,7 @@ public class MainActivity extends AppCompatActivity {
             DrawerLayoutDetailed.setVisibility(View.VISIBLE);
             DrawerLayout.setVisibility(View.VISIBLE);
             isDrawerOverlayVisible = true;
-            if (selectIndex < 20) {
+            if (selectIndex < ChannelCatalog.CCTV_COUNT) {
                 SubMenuCCTV.setVisibility(View.VISIBLE);
                 findViewById(R.id.CCTVScroll).setVisibility(View.VISIBLE);
                 SubMenuCCTV.getChildAt(selectIndex).requestFocus();
@@ -1017,8 +1019,8 @@ public class MainActivity extends AppCompatActivity {
             } else {
                 SubMenuLocal.setVisibility(View.VISIBLE);
                 findViewById(R.id.LocalScroll).setVisibility(View.VISIBLE);
-                SubMenuLocal.getChildAt(selectIndex - 20).requestFocus();
-                SubMenuLocalSelectedIndex = selectIndex - 20;
+                SubMenuLocal.getChildAt(selectIndex - ChannelCatalog.CCTV_COUNT).requestFocus();
+                SubMenuLocalSelectedIndex = selectIndex - ChannelCatalog.CCTV_COUNT;
                 DrawerLayoutSelectedIndex = 1;
             }
             buildDateColumn();
@@ -1026,7 +1028,9 @@ public class MainActivity extends AppCompatActivity {
             refreshTopSelection();
             refreshChannelSelection();
             setEpgColumnsVisible(true);
-            int highlighted = DrawerLayoutSelectedIndex == 0 ? SubMenuCCTVSelectedIndex : SubMenuLocalSelectedIndex + 20;
+            int highlighted = DrawerLayoutSelectedIndex == 0
+                    ? SubMenuCCTVSelectedIndex
+                    : SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT;
             populateEpg(highlighted);
             fetchSubtitles();
         } else {
@@ -1230,9 +1234,9 @@ public class MainActivity extends AppCompatActivity {
         if (live == null || live.isEmpty()) {
             return;
         }
-        LinearLayout item = globalIndex < 20
+        LinearLayout item = globalIndex < ChannelCatalog.CCTV_COUNT
                 ? (LinearLayout) SubMenuCCTV.getChildAt(globalIndex)
-                : (LinearLayout) SubMenuLocal.getChildAt(globalIndex - 20);
+                : (LinearLayout) SubMenuLocal.getChildAt(globalIndex - ChannelCatalog.CCTV_COUNT);
         if (item == null) {
             return;
         }
@@ -1261,7 +1265,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void focusChannelFromEpg() {
-        if (epgChannelIndex < 20) {
+        if (epgChannelIndex < ChannelCatalog.CCTV_COUNT) {
             SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
         } else {
             SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
@@ -1323,7 +1327,7 @@ public class MainActivity extends AppCompatActivity {
             SubMenuCCTV.getChildAt(i).setSelected(i == currentLiveIndex);
         }
         for (int i = 0; i < SubMenuLocal.getChildCount(); i++) {
-            SubMenuLocal.getChildAt(i).setSelected((i + 20) == currentLiveIndex);
+            SubMenuLocal.getChildAt(i).setSelected((i + ChannelCatalog.CCTV_COUNT) == currentLiveIndex);
         }
     }
 

@@ -5,13 +5,13 @@ import java.util.Collections;
 import java.util.List;
 
 /**
- * Single source of truth for all 41 TV channels (20 CCTV + 21 Local Satellite),
+ * Single source of truth for all 44 TV channels (23 CCTV + 21 Local Satellite),
  * source priority (Yangshipin 1080p first; CCTV-3/6/8 default to free CCTV.com),
  * and EPG channel codes.
  */
 public final class ChannelCatalog {
 
-    public static final int CCTV_COUNT = 20;
+    public static final int CCTV_COUNT = 23;
     public static final String SOURCE_YSP = "ysp";
     public static final String SOURCE_CCTV = "cctv";
 
@@ -41,8 +41,9 @@ public final class ChannelCatalog {
     private static final List<Channel> CHANNELS;
 
     static {
-        List<Channel> list = new ArrayList<>(41);
-        // 0-19: CCTV channels (3/6/8 are VIP on Yangshipin -> default to free CCTV.com)
+        List<Channel> list = new ArrayList<>(44);
+        // 0-22: CCTV channels (3/6/8 are VIP on Yangshipin -> default to free CCTV.com;
+        // 4K/16(4K)/8K are Yangshipin-only free streams in 1080p web tier)
         list.add(cctv(0, "1 CCTV-1 综合", "https://tv.cctv.com/live/cctv1/", "600001859", "cctv1", false));
         list.add(cctv(1, "2 CCTV-2 财经", "https://tv.cctv.com/live/cctv2/", "600001800", "cctv2", false));
         list.add(cctv(2, "3 CCTV-3 综艺", "https://tv.cctv.com/live/cctv3/", "600001801", "cctv3", true));
@@ -63,29 +64,32 @@ public final class ChannelCatalog {
         list.add(cctv(17, "18 CCTV-5+ 体育赛事", "https://tv.cctv.com/live/cctv5plus/", "600001817", "cctv5plus", false));
         list.add(cctv(18, "19 CCTV-4 中文国际（欧）", "https://tv.cctv.com/live/cctveurope", null, "cctveurope", false));
         list.add(cctv(19, "20 CCTV-4 中文国际（美）", "https://tv.cctv.com/live/cctvamerica/", null, "cctvamerica", false));
+        list.add(cctv(20, "21 CCTV-4K 超高清", null, "600002264", "cctv4k", false));
+        list.add(cctv(21, "22 CCTV-16(4K) 奥林匹克", null, "600099502", "cctv16", false));
+        list.add(cctv(22, "23 CCTV-8K 超高清", null, "600156816", "cctv8k", false));
 
-        // 20-40: Local satellite channels (Yangshipin only)
-        list.add(local(20, "21 北京卫视", "600002309", "btv1"));
-        list.add(local(21, "22 江苏卫视", "600002521", "jiangsu"));
-        list.add(local(22, "23 东方卫视", "600002483", "dongfang"));
-        list.add(local(23, "24 浙江卫视", "600002520", "zhejiang"));
-        list.add(local(24, "25 湖南卫视", "600002475", "hunan"));
-        list.add(local(25, "26 湖北卫视", "600002508", "hubei"));
-        list.add(local(26, "27 广东卫视", "600002485", "guangdong"));
-        list.add(local(27, "28 广西卫视", "600002509", "guangxi"));
-        list.add(local(28, "29 黑龙江卫视", "600002498", "heilongjiang"));
-        list.add(local(29, "30 海南卫视", "600002506", "travel"));
-        list.add(local(30, "31 重庆卫视", "600002531", "chongqing"));
-        list.add(local(31, "32 深圳卫视", "600002481", "shenzhen"));
-        list.add(local(32, "33 四川卫视", "600002516", "sichuan"));
-        list.add(local(33, "34 河南卫视", "600002525", "henan"));
-        list.add(local(34, "35 福建东南卫视", "600002484", "dongnan"));
-        list.add(local(35, "36 贵州卫视", "600002490", "guizhou"));
-        list.add(local(36, "37 江西卫视", "600002503", "jiangxi"));
-        list.add(local(37, "38 辽宁卫视", "600002505", "liaoning"));
-        list.add(local(38, "39 安徽卫视", "600002532", "anhui"));
-        list.add(local(39, "40 河北卫视", "600002493", "hebei"));
-        list.add(local(40, "41 山东卫视", "600002513", "shandong"));
+        // 23-43: Local satellite channels (Yangshipin only)
+        list.add(local(23, "24 北京卫视", "600002309", "btv1"));
+        list.add(local(24, "25 江苏卫视", "600002521", "jiangsu"));
+        list.add(local(25, "26 东方卫视", "600002483", "dongfang"));
+        list.add(local(26, "27 浙江卫视", "600002520", "zhejiang"));
+        list.add(local(27, "28 湖南卫视", "600002475", "hunan"));
+        list.add(local(28, "29 湖北卫视", "600002508", "hubei"));
+        list.add(local(29, "30 广东卫视", "600002485", "guangdong"));
+        list.add(local(30, "31 广西卫视", "600002509", "guangxi"));
+        list.add(local(31, "32 黑龙江卫视", "600002498", "heilongjiang"));
+        list.add(local(32, "33 海南卫视", "600002506", "travel"));
+        list.add(local(33, "34 重庆卫视", "600002531", "chongqing"));
+        list.add(local(34, "35 深圳卫视", "600002481", "shenzhen"));
+        list.add(local(35, "36 四川卫视", "600002516", "sichuan"));
+        list.add(local(36, "37 河南卫视", "600002525", "henan"));
+        list.add(local(37, "38 福建东南卫视", "600002484", "dongnan"));
+        list.add(local(38, "39 贵州卫视", "600002490", "guizhou"));
+        list.add(local(39, "40 江西卫视", "600002503", "jiangxi"));
+        list.add(local(40, "41 辽宁卫视", "600002505", "liaoning"));
+        list.add(local(41, "42 安徽卫视", "600002532", "anhui"));
+        list.add(local(42, "43 河北卫视", "600002493", "hebei"));
+        list.add(local(43, "44 山东卫视", "600002513", "shandong"));
 
         CHANNELS = Collections.unmodifiableList(list);
     }
@@ -134,7 +138,7 @@ public final class ChannelCatalog {
 
     public static boolean hasBothSources(int index) {
         Channel c = get(index);
-        return c != null && !c.local && c.yspPid != null;
+        return c != null && !c.local && c.yspPid != null && c.cctvUrl != null && !c.cctvUrl.isEmpty();
     }
 
     public static String defaultSource(int index) {
@@ -142,7 +146,7 @@ public final class ChannelCatalog {
         if (c == null || c.yspPid == null) {
             return SOURCE_CCTV;
         }
-        if (c.local) {
+        if (c.local || c.cctvUrl == null || c.cctvUrl.isEmpty()) {
             return SOURCE_YSP;
         }
         return c.yspVipOnly ? SOURCE_CCTV : SOURCE_YSP;
@@ -153,7 +157,7 @@ public final class ChannelCatalog {
         if (c == null || c.yspPid == null) {
             return false;
         }
-        if (c.local) {
+        if (c.local || c.cctvUrl == null || c.cctvUrl.isEmpty()) {
             return true;
         }
         String effective = (savedPref == null || savedPref.isEmpty()) ? defaultSource(index) : savedPref;

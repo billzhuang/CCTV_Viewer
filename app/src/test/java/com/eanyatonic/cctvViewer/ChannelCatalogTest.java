@@ -14,29 +14,31 @@ import static org.junit.Assert.assertTrue;
 public class ChannelCatalogTest {
 
     @Test
-    public void catalogHas41UniqueChannels() {
-        assertEquals(41, ChannelCatalog.count());
-        assertEquals(20, ChannelCatalog.CCTV_COUNT);
+    public void catalogHas44UniqueChannels() {
+        assertEquals(44, ChannelCatalog.count());
+        assertEquals(23, ChannelCatalog.CCTV_COUNT);
         assertEquals(21, ChannelCatalog.localCount());
-        assertEquals(41, ChannelCatalog.all().size());
+        assertEquals(44, ChannelCatalog.all().size());
 
-        Set<String> codes = new HashSet<>();
+        Set<String> names = new HashSet<>();
         for (int i = 0; i < ChannelCatalog.count(); i++) {
             ChannelCatalog.Channel ch = ChannelCatalog.get(i);
             assertNotNull(ch);
             assertEquals(i, ch.index);
             assertFalse(ch.displayName.isEmpty());
             assertFalse(ch.displayName.matches("^\\d+.*"));
-            assertTrue(codes.add(ch.epgCode));
+            assertTrue(names.add(ch.displayName));
+            assertNotNull(ch.epgCode);
+            assertFalse(ch.epgCode.isEmpty());
             assertEquals(ch.epgCode, ChannelCatalog.epgCodeFor(i));
-            assertEquals(i >= 20, ch.local);
+            assertEquals(i >= ChannelCatalog.CCTV_COUNT, ch.local);
         }
     }
 
     @Test
     public void outOfBoundsReturnsSafeDefaults() {
         assertNull(ChannelCatalog.get(-1));
-        assertNull(ChannelCatalog.get(41));
+        assertNull(ChannelCatalog.get(44));
         assertNull(ChannelCatalog.epgCodeFor(-1));
         assertNull(ChannelCatalog.epgCodeFor(99));
         assertFalse(ChannelCatalog.yspAvailable(-1));
@@ -82,22 +84,33 @@ public class ChannelCatalogTest {
             assertTrue(ChannelCatalog.resolveUrl(noYspIdx, ChannelCatalog.SOURCE_YSP).startsWith("https://tv.cctv.com/"));
         }
 
-        // Local channels (20..40) are Yangshipin-only
-        assertTrue(ChannelCatalog.yspAvailable(20));
-        assertFalse(ChannelCatalog.hasBothSources(20));
-        assertEquals(ChannelCatalog.SOURCE_YSP, ChannelCatalog.defaultSource(20));
-        assertTrue(ChannelCatalog.usesYsp(20, ChannelCatalog.SOURCE_CCTV));
+        // CCTV-4K (20), CCTV-16(4K) (21), CCTV-8K (22) are CCTV-category Yangshipin-only streams
+        for (int uhdIdx : new int[]{20, 21, 22}) {
+            assertFalse(ChannelCatalog.get(uhdIdx).local);
+            assertTrue(ChannelCatalog.yspAvailable(uhdIdx));
+            assertFalse(ChannelCatalog.hasBothSources(uhdIdx));
+            assertEquals(ChannelCatalog.SOURCE_YSP, ChannelCatalog.defaultSource(uhdIdx));
+            assertTrue(ChannelCatalog.usesYsp(uhdIdx, ChannelCatalog.SOURCE_CCTV));
+            assertTrue(ChannelCatalog.resolveUrl(uhdIdx, ChannelCatalog.SOURCE_CCTV).contains("yangshipin.cn"));
+        }
+
+        // Local channels (23..43) are Yangshipin-only
+        int firstLocal = ChannelCatalog.CCTV_COUNT;
+        assertTrue(ChannelCatalog.yspAvailable(firstLocal));
+        assertFalse(ChannelCatalog.hasBothSources(firstLocal));
+        assertEquals(ChannelCatalog.SOURCE_YSP, ChannelCatalog.defaultSource(firstLocal));
+        assertTrue(ChannelCatalog.usesYsp(firstLocal, ChannelCatalog.SOURCE_CCTV));
         assertEquals("https://www.yangshipin.cn/tv/home?pid=600002309",
-                ChannelCatalog.resolveUrl(20, ChannelCatalog.SOURCE_CCTV));
+                ChannelCatalog.resolveUrl(firstLocal, ChannelCatalog.SOURCE_CCTV));
     }
 
     @Test
     public void wrapIndexWrapsForwardAndBackward() {
         assertEquals(1, ChannelCatalog.wrapIndex(0, 1));
-        assertEquals(40, ChannelCatalog.wrapIndex(0, -1));
-        assertEquals(0, ChannelCatalog.wrapIndex(40, 1));
-        assertEquals(39, ChannelCatalog.wrapIndex(40, -1));
-        assertEquals(0, ChannelCatalog.wrapIndex(0, 41));
-        assertEquals(0, ChannelCatalog.wrapIndex(0, -41));
+        assertEquals(43, ChannelCatalog.wrapIndex(0, -1));
+        assertEquals(0, ChannelCatalog.wrapIndex(43, 1));
+        assertEquals(42, ChannelCatalog.wrapIndex(43, -1));
+        assertEquals(0, ChannelCatalog.wrapIndex(0, 44));
+        assertEquals(0, ChannelCatalog.wrapIndex(0, -44));
     }
 }

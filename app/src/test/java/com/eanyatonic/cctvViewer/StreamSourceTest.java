@@ -16,13 +16,15 @@ public class StreamSourceTest {
         ChannelCatalog.Channel cctv1 = ChannelCatalog.get(0);
         ChannelCatalog.Channel cctv3 = ChannelCatalog.get(2);
         ChannelCatalog.Channel cctv4Eu = ChannelCatalog.get(18);
-        ChannelCatalog.Channel btv = ChannelCatalog.get(20);
+        ChannelCatalog.Channel cctv4k = ChannelCatalog.get(20);
+        ChannelCatalog.Channel btv = ChannelCatalog.get(ChannelCatalog.CCTV_COUNT);
 
         // Yangshipin source metadata & support
         assertEquals("ysp", StreamSource.YANGSHIPIN.id());
         assertEquals("央视频", StreamSource.YANGSHIPIN.label());
         assertEquals("央视频 · 1080P", StreamSource.YANGSHIPIN.qualityBadge());
         assertTrue(StreamSource.YANGSHIPIN.supports(cctv1));
+        assertTrue(StreamSource.YANGSHIPIN.supports(cctv4k));
         assertTrue(StreamSource.YANGSHIPIN.supports(btv));
         assertFalse(StreamSource.YANGSHIPIN.supports(cctv4Eu));
         assertFalse(StreamSource.YANGSHIPIN.supports(null));
@@ -37,6 +39,7 @@ public class StreamSourceTest {
         assertEquals("央视网", StreamSource.CCTV.qualityBadge());
         assertTrue(StreamSource.CCTV.supports(cctv1));
         assertTrue(StreamSource.CCTV.supports(cctv4Eu));
+        assertFalse(StreamSource.CCTV.supports(cctv4k));
         assertFalse(StreamSource.CCTV.supports(btv));
         assertFalse(StreamSource.CCTV.supports(null));
         assertEquals("https://tv.cctv.com/live/cctv1/", StreamSource.CCTV.buildUrl(cctv1));
@@ -47,6 +50,7 @@ public class StreamSourceTest {
         // Fallback chain: Yangshipin -> CCTV when supported; CCTV has no fallback; Local has no CCTV fallback
         assertSame(StreamSource.CCTV, StreamSource.YANGSHIPIN.fallbackFor(cctv1));
         assertSame(StreamSource.CCTV, StreamSource.YANGSHIPIN.fallbackFor(cctv3));
+        assertNull(StreamSource.YANGSHIPIN.fallbackFor(cctv4k));
         assertNull(StreamSource.YANGSHIPIN.fallbackFor(btv));
         assertNull(StreamSource.CCTV.fallbackFor(cctv1));
     }
@@ -61,7 +65,7 @@ public class StreamSourceTest {
         ChannelCatalog.Channel cctv1 = ChannelCatalog.get(0);
         ChannelCatalog.Channel cctv3 = ChannelCatalog.get(2);
         ChannelCatalog.Channel cctv4Eu = ChannelCatalog.get(18);
-        ChannelCatalog.Channel btv = ChannelCatalog.get(20);
+        ChannelCatalog.Channel btv = ChannelCatalog.get(ChannelCatalog.CCTV_COUNT);
 
         // Primary resolution: Yangshipin 1080p first, CCTV-3/6/8 default CCTV, user override honored
         assertSame(StreamSource.CCTV, StreamSource.resolvePrimary(null, null));
