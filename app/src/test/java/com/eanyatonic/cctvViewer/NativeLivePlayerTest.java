@@ -37,6 +37,7 @@ import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -207,13 +208,26 @@ public class NativeLivePlayerTest {
         assertEquals("first-frame timeout", failedReason.get());
         assertEquals(View.GONE, container.getVisibility());
 
-        // pauseForBackground, stop, and release handle exceptions gracefully
+        // pauseForBackground resets active state, hides container, and releases ExoPlayer;
+        // subsequent play lazily recreates the player cleanly.
         nlp.play("https://live.example.com/ch3.m3u8", Collections.emptyMap(), 9);
+        assertTrue(nlp.isActive());
+        assertEquals(View.VISIBLE, container.getVisibility());
         nlp.pauseForBackground();
+        assertFalse(nlp.isActive());
+        assertEquals(View.GONE, container.getVisibility());
+        verify(mockPlayer).release();
+
+        // stop, pauseForBackground, and release handle exceptions gracefully
+        nlp.play("https://live.example.com/ch4.m3u8", Collections.emptyMap(), 10);
         doThrow(new RuntimeException("stop err")).when(mockPlayer).stop();
         nlp.stop(true);
-        nlp.pauseForBackground();
+        assertFalse(nlp.isActive());
         doThrow(new RuntimeException("release err")).when(mockPlayer).release();
+        nlp.pauseForBackground();
+        assertFalse(nlp.isActive());
+        doNothing().when(mockPlayer).stop();
+        nlp.play("https://live.example.com/ch5.m3u8", Collections.emptyMap(), 11);
         nlp.release();
         assertFalse(nlp.isActive());
     }

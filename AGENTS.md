@@ -115,3 +115,15 @@ Never trust `First frame rendered` logs alone! Before considering any playback c
   - When instantiating real `ExoPlayer.Builder` under Robolectric SDK 33, wrap `Context` to return `null` for `WIFI_SERVICE` and `"media_metrics"` (and override `getApplicationContext()` to return `this`) to avoid Robolectric `WifiManager$LocalOnlyConnectionFailureListener` `NoClassDefFoundError`.
   - Never call `RecyclerView.addView(...)` directly in Robolectric tests (causes missing `ViewHolder` NPE on layout pass).
 - Run `sh ./gradlew qualityCheck` (Checkstyle `config/checkstyle/checkstyle.xml`, Android Lint `app/lint.xml`, `-Xlint:deprecation -Xlint:unchecked`, all unit tests, and `jacocoTestCoverageVerification` >= 90%) before every commit.
+
+---
+
+## 5. Versioning (Semantic Versioning)
+
+Manage `versionName` (`MAJOR.MINOR.PATCH`, SemVer) and `versionCode` in `app/build.gradle`. Update the version on releases and meaningful changes (including small fixes/tweaks via PATCH), always incrementing `versionCode` by 1:
+
+- **MAJOR (`X.0.0`)**: Breaking changes, major architectural overhauls, or landmark feature/UI releases.
+- **MINOR (`x.Y.0`)**: Backwards-compatible new features or meaningful user-facing enhancements (e.g., new channel category, new playback capability).
+- **PATCH (`x.y.Z`)**: Small updates, bug fixes, stability/lifecycle hardening, and minor optimizations.
+
+Keep `versionCode` strictly monotonic so `adb install -r` upgrades cleanly in place.

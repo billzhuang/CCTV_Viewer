@@ -45,5 +45,9 @@ public class PageScriptsTest {
         assertTrue(renew.contains("window.__gen=7;"));
         assertTrue(renew.contains("CctvBridge.onSilentRenewResult"));
         assertFalse(renew.contains("14400"));
+        assertTrue(PageScripts.TEARDOWN_JS.contains("__tvHealthTimer"));
+        assertTrue(PageScripts.TEARDOWN_JS.contains("__hotSwitchTimer"));
+        assertTrue(PageScripts.TEARDOWN_JS.contains("__silentRenewTimer"));
+        assertTrue(PageScripts.TEARDOWN_JS.contains("removeAttribute('src')"));
     }
 }

@@ -517,6 +517,23 @@ public final class PageScripts {
     public static final String TRY_PLAY_JS =
             "try{var v=document.querySelector('video');if(v&&v.paused){v.play();}}catch(e){}";
 
+    /**
+     * Tears down injected page timers and detaches active HTML5 {@code <video>} elements
+     * immediately before navigating to {@code about:blank} on backgrounding or native handoff.
+     */
+    public static final String TEARDOWN_JS =
+            "(function(){try{"
+                    + "if(window.__tvHealthTimer){clearInterval(window.__tvHealthTimer);window.__tvHealthTimer=null;}"
+                    + "if(window.__hotSwitchTimer){clearInterval(window.__hotSwitchTimer);"
+                    + "window.__hotSwitchTimer=null;}"
+                    + "if(window.__silentRenewTimer){clearInterval(window.__silentRenewTimer);"
+                    + "window.__silentRenewTimer=null;}"
+                    + "window.__hotSwitching=false;window.__silentRenewing=false;window.__tvActiveVideo=null;"
+                    + "var vs=document.querySelectorAll('video');"
+                    + "for(var i=0;i<vs.length;i++){try{vs[i].pause();vs[i].removeAttribute('src');vs[i].load();}"
+                    + "catch(e){}}"
+                    + "}catch(e){}})();";
+
     public static final String CCTV_TOGGLE_PLAY_JS =
             """
                     try {

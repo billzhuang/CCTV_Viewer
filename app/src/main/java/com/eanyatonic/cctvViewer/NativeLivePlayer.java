@@ -282,8 +282,10 @@ final class NativeLivePlayer {
         mainHandler.removeCallbacks(statsLogger);
         active = false;
         firstFrameRendered = false;
+        activeGeneration = -1;
         if (player != null) {
             try {
+                player.setPlayWhenReady(false);
                 player.stop();
                 player.clearMediaItems();
             } catch (Exception ignored) {
@@ -295,15 +297,13 @@ final class NativeLivePlayer {
     }
 
     void pauseForBackground() {
-        mainHandler.removeCallbacks(firstFrameWatchdog);
-        mainHandler.removeCallbacks(statsLogger);
+        stop(true);
         if (player != null) {
             try {
-                player.setPlayWhenReady(false);
-                player.stop();
-                player.clearMediaItems();
+                player.release();
             } catch (Exception ignored) {
             }
+            player = null;
         }
     }
 

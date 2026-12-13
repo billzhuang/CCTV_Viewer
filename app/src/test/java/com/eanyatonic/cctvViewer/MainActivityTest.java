@@ -639,4 +639,92 @@ public class MainActivityTest {
 
         controller.destroy();
     }
+
+    @Test
+    public void cleansUpPendingZapsOverlaysNativePlayerAndWebViewAcrossStopStart() {
+        ActivityController<MainActivity> controller =
+                Robolectric.buildActivity(MainActivity.class).create().start().resume().visible();
+        MainActivity activity = controller.get();
+        WebView wv = activity.findViewById(R.id.webView1);
+        ShadowWebView shadowWv = Shadows.shadowOf(wv);
+        WebViewClient wvc = shadowWv.getWebViewClient();
+        WebChromeClient wcc = shadowWv.getWebChromeClient();
+        MainActivity.VideoBridge bridge = activity.new VideoBridge();
+
+        // Queue a pending zap, numeric input, menu overlay, and custom fullscreen view right before onStop
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN);
+        assertTrue(activity.isSwitchPending());
+        press(activity, KeyEvent.KEYCODE_2);
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.inputTextView).getVisibility());
+        press(activity, KeyEvent.KEYCODE_MENU);
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.menuOverlay).getVisibility());
+        WebChromeClient.CustomViewCallback fsCb = mock(WebChromeClient.CustomViewCallback.class);
+        wcc.onShowCustomView(new View(activity), fsCb);
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.fullscreenContainer).getVisibility());
+
+        controller.pause().stop();
+        int genAfterStop = activity.currentLoadGeneration();
+
+        // Everything transient must be cleared synchronously on onStop
+        assertFalse(activity.isSwitchPending());
+        assertEquals(View.INVISIBLE, activity.findViewById(R.id.inputTextView).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.menuOverlay).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.fullscreenContainer).getVisibility());
+        assertEquals(View.GONE, activity.findViewById(R.id.epgOverlay).getVisibility());
+        assertEquals(View.GONE, wv.getVisibility());
+        assertEquals("about:blank", shadowWv.getLastLoadedUrl());
+        verify(fsCb).onCustomViewHidden();
+
+        // WebView waits for about:blank commit before calling onPause()
+        assertFalse(activity.isWebViewPaused());
+        wvc.onPageFinished(wv, "about:blank");
+        assertTrue(activity.isWebViewPaused());
+
+        // Pending zap (180ms) and numeric input (1.8s) must NOT revive playback in background
+        ShadowLooper.idleMainLooper(3, TimeUnit.SECONDS);
+        assertEquals(genAfterStop, activity.currentLoadGeneration());
+        assertEquals("about:blank", shadowWv.getLastLoadedUrl());
+
+        // Returning to foreground resets cleanly and reloads a fresh stream
+        controller.start().resume();
+        assertFalse(activity.isWebViewPaused());
+        assertFalse(activity.isSwitchPending());
+        assertTrue(activity.currentLoadGeneration() > genAfterStop);
+        assertTrue(shadowWv.getLastLoadedUrl().contains("yangshipin.cn"));
+        bridge.onVideoReady(String.valueOf(activity.currentLoadGeneration()));
+        ShadowLooper.idleMainLooper();
+        assertEquals(View.GONE, activity.findViewById(R.id.loadingOverlay).getVisibility());
+
+        // Open channel drawer and trigger fallback WebView pause timer (300ms) when onPageFinished does not fire
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.DrawerLayout).getVisibility());
+        controller.pause().stop();
+        assertEquals(View.GONE, activity.findViewById(R.id.DrawerLayout).getVisibility());
+        assertFalse(activity.isWebViewPaused());
+        ShadowLooper.idleMainLooper(350, TimeUnit.MILLISECONDS);
+        assertTrue(activity.isWebViewPaused());
+
+        // Rapid stop -> start before 300ms fallback cancels pending pause cleanly
+        controller.start().resume();
+        assertFalse(activity.isWebViewPaused());
+        controller.pause().stop();
+        assertFalse(activity.isWebViewPaused());
+        ShadowLooper.idleMainLooper(50, TimeUnit.MILLISECONDS);
+        controller.start().resume();
+        ShadowLooper.idleMainLooper(400, TimeUnit.MILLISECONDS);
+        assertFalse(activity.isWebViewPaused());
+
+        // Active native player is cleanly released on onStop
+        WebResourceRequest clearHlsReq = mock(WebResourceRequest.class);
+        when(clearHlsReq.getUrl()).thenReturn(Uri.parse("https://live.example.com/clear/test.m3u8"));
+        when(clearHlsReq.getRequestHeaders()).thenReturn(Collections.emptyMap());
+        assertNotNull(wvc.shouldInterceptRequest(wv, clearHlsReq));
+        ShadowLooper.idleMainLooper();
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.nativePlayerContainer).getVisibility());
+        controller.pause().stop();
+        assertEquals(View.GONE, activity.findViewById(R.id.nativePlayerContainer).getVisibility());
+        verify(mockPlayer, atLeastOnce()).release();
+
+        controller.destroy();
+    }
 }

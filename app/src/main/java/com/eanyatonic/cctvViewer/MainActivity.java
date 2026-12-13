@@ -60,6 +60,8 @@ public class MainActivity extends AppCompatActivity {
 
     private WebView webView1; // 轻量嗅探 & 兜底系统 WebView（无 X5）
     private boolean webViewPaused = false;
+    private boolean pendingWebViewPause = false;
+    private static final long WEBVIEW_PAUSE_FALLBACK_MS = 300L;
     private String lastBuiltDateKey = "";
 
     private int currentLiveIndex;
@@ -68,6 +70,7 @@ public class MainActivity extends AppCompatActivity {
     private static final String PREF_KEY_LIVE_INDEX = "currentLiveIndex";
 
     private boolean doubleBackToExitPressedOnce = false;
+    private final Runnable resetDoubleBackRunnable = () -> doubleBackToExitPressedOnce = false;
 
     private StringBuilder digitBuffer = new StringBuilder(); // 用于缓存按下的数字键
     private static final long DIGIT_TIMEOUT = 1800; // 超时时间（毫秒）
@@ -129,8 +132,11 @@ public class MainActivity extends AppCompatActivity {
     private boolean switchPending = false;
     private int webView1Index = -1;
     private boolean activityDestroyed = false;
+    private boolean pausedInBackground = false;
+    private final Runnable pendingWebViewPauseRunnable = () -> completePendingWebViewPause(webView1);
     private final Runnable pendingLoadRunnable = () -> {
-        if (activityDestroyed) {
+        if (activityDestroyed || pausedInBackground) {
+            switchPending = false;
             return;
         }
         switchPending = false;
@@ -175,7 +181,6 @@ public class MainActivity extends AppCompatActivity {
     private volatile String currentPageUrl = "";
     private StreamSource activeFallbackSource;
     private int nativeRefreshRetries = 0;
-    private boolean pausedInBackground = false;
     private boolean legacyChromiumMse = false;
     private String webCoreLabel = "系统 WebView";
     private ScriptDiskCache scriptDiskCache;
@@ -509,6 +514,7 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onPageFinished(WebView wv, String url) {
                 if (Objects.equals(url, "about:blank")) {
+                    completePendingWebViewPause(wv);
                     return;
                 }
                 if (enableNativePlayer && !skipNativeForCurrentLoad && sniffedForGeneration.get()) {
@@ -622,21 +628,44 @@ public class MainActivity extends AppCompatActivity {
         if (wv == null) {
             return;
         }
+        handler.removeCallbacks(pendingWebViewPauseRunnable);
         try {
+            if (!webViewPaused) {
+                wv.evaluateJavascript(PageScripts.TEARDOWN_JS, null);
+            }
             wv.stopLoading();
             wv.loadUrl("about:blank");
             wv.clearHistory();
+            wv.clearCache(false);
             currentPageUrl = "";
+            wv.setVisibility(View.GONE);
+            if (!webViewPaused) {
+                pendingWebViewPause = true;
+                handler.postDelayed(pendingWebViewPauseRunnable, WEBVIEW_PAUSE_FALLBACK_MS);
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void completePendingWebViewPause(WebView wv) {
+        handler.removeCallbacks(pendingWebViewPauseRunnable);
+        if (!pendingWebViewPause || activityDestroyed || wv == null) {
+            return;
+        }
+        pendingWebViewPause = false;
+        try {
+            wv.clearHistory();
             if (!webViewPaused) {
                 wv.onPause();
                 webViewPaused = true;
             }
-            wv.setVisibility(View.GONE);
         } catch (Exception ignored) {
         }
     }
 
     private void resumeSnifferWebView(WebView wv) {
+        pendingWebViewPause = false;
+        handler.removeCallbacks(pendingWebViewPauseRunnable);
         if (wv == null) {
             return;
         }
@@ -927,7 +956,8 @@ public class MainActivity extends AppCompatActivity {
                 this.doubleBackToExitPressedOnce = true;
                 Toast.makeText(this, "再按一次返回键退出应用", Toast.LENGTH_SHORT).show();
 
-                handler.postDelayed(() -> doubleBackToExitPressedOnce = false, 2000);
+                handler.removeCallbacks(resetDoubleBackRunnable);
+                handler.postDelayed(resetDoubleBackRunnable, 2000);
                 // 如果两秒内再次按返回键，则退出应用
             }
         }
@@ -1390,6 +1420,13 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void handleNumericInput() {
+        if (activityDestroyed || pausedInBackground) {
+            digitBuffer.setLength(0);
+            if (inputTextView != null) {
+                inputTextView.setVisibility(View.INVISIBLE);
+            }
+            return;
+        }
         if (digitBuffer.length() > 0) {
             int parsed = UiThemeHelper.parseChannelNumber(digitBuffer.toString(), ChannelCatalog.count());
             if (parsed >= 0) {
@@ -1426,6 +1463,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void loadLiveUrl() {
+        switchPending = false;
+        handler.removeCallbacks(pendingLoadRunnable);
         nativeRefreshRetries = 0;
         activeFallbackSource = null;
         playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
@@ -1884,6 +1923,14 @@ public class MainActivity extends AppCompatActivity {
         return loadGeneration.get();
     }
 
+    boolean isWebViewPaused() {
+        return webViewPaused;
+    }
+
+    boolean isSwitchPending() {
+        return switchPending;
+    }
+
     private void finishChannelLoad(WebView view, int gen) {
         if (activityDestroyed) {
             return;
@@ -2025,9 +2072,33 @@ public class MainActivity extends AppCompatActivity {
         super.onStop();
         if (!isChangingConfigurations()) {
             pausedInBackground = true;
+            switchPending = false;
+            handler.removeCallbacks(pendingLoadRunnable);
+            handler.removeCallbacks(numericInputRunnable);
+            handler.removeCallbacks(hideOverlayRunnable);
+            handler.removeCallbacks(resetDoubleBackRunnable);
+            doubleBackToExitPressedOnce = false;
+            digitBuffer.setLength(0);
+            if (inputTextView != null) {
+                inputTextView.setVisibility(View.INVISIBLE);
+            }
+            if (epgOverlay != null) {
+                epgOverlay.setVisibility(View.GONE);
+            }
+            if (isMenuOverlayVisible) {
+                showMenuOverlay();
+            }
+            if (isDrawerOverlayVisible) {
+                showChannelList();
+            }
+            clearCustomFullscreenView();
             cancelProactiveRenew();
             handler.removeCallbacks(silentWatchdogRunnable);
+            playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
             loadGeneration.incrementAndGet();
+            sniffedForGeneration.set(false);
+            nativeRefreshRetries = 0;
+            activeFallbackSource = null;
             if (nativeLivePlayer != null) {
                 nativeLivePlayer.pauseForBackground();
             }
@@ -2049,6 +2120,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         activityDestroyed = true;
+        pendingWebViewPause = false;
         cancelProactiveRenew();
         clearCustomFullscreenView();
         if (nativeLivePlayer != null) {
