@@ -2,8 +2,8 @@ name: Site Optimization Monitor
 
 on:
   schedule:
-    # Daily at 09:30 Asia/Shanghai (01:30 UTC)
-    - cron: '30 1 * * *'
+    # Daily at 09:00 Asia/Shanghai (01:00 UTC)
+    - cron: '0 1 * * *'
   workflow_dispatch:
 
 permissions:
