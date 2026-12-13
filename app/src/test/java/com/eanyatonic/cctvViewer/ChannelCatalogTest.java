@@ -16,9 +16,25 @@ public class ChannelCatalogTest {
     @Test
     public void catalogHas44UniqueChannels() {
         assertEquals(44, ChannelCatalog.count());
-        assertEquals(23, ChannelCatalog.CCTV_COUNT);
+        assertEquals(20, ChannelCatalog.CCTV_COUNT);
         assertEquals(21, ChannelCatalog.localCount());
+        assertEquals(3, ChannelCatalog.uhdCount());
         assertEquals(44, ChannelCatalog.all().size());
+
+        assertEquals(0, ChannelCatalog.categoryOffset(ChannelCatalog.Category.CCTV));
+        assertEquals(20, ChannelCatalog.categoryOffset(ChannelCatalog.Category.LOCAL));
+        assertEquals(41, ChannelCatalog.categoryOffset(ChannelCatalog.Category.UHD));
+        assertEquals(20, ChannelCatalog.categoryCount(ChannelCatalog.Category.CCTV));
+        assertEquals(21, ChannelCatalog.categoryCount(ChannelCatalog.Category.LOCAL));
+        assertEquals(3, ChannelCatalog.categoryCount(ChannelCatalog.Category.UHD));
+        assertEquals(ChannelCatalog.Category.CCTV, ChannelCatalog.categoryOf(-1));
+        assertEquals(ChannelCatalog.Category.CCTV, ChannelCatalog.categoryOf(0));
+        assertEquals(ChannelCatalog.Category.LOCAL, ChannelCatalog.categoryOf(20));
+        assertEquals(ChannelCatalog.Category.UHD, ChannelCatalog.categoryOf(41));
+        assertEquals(0, ChannelCatalog.indexInCategory(41));
+        assertEquals(2, ChannelCatalog.indexInCategory(43));
+        assertEquals(42, ChannelCatalog.globalIndex(ChannelCatalog.Category.UHD, 1));
+        assertEquals("4K频道", ChannelCatalog.Category.UHD.title);
 
         Set<String> names = new HashSet<>();
         for (int i = 0; i < ChannelCatalog.count(); i++) {
@@ -31,7 +47,7 @@ public class ChannelCatalogTest {
             assertNotNull(ch.epgCode);
             assertFalse(ch.epgCode.isEmpty());
             assertEquals(ch.epgCode, ChannelCatalog.epgCodeFor(i));
-            assertEquals(i >= ChannelCatalog.CCTV_COUNT, ch.local);
+            assertEquals(ch.category == ChannelCatalog.Category.LOCAL, ch.local);
         }
     }
 
@@ -84,8 +100,19 @@ public class ChannelCatalogTest {
             assertTrue(ChannelCatalog.resolveUrl(noYspIdx, ChannelCatalog.SOURCE_YSP).startsWith("https://tv.cctv.com/"));
         }
 
-        // CCTV-4K (20), CCTV-16(4K) (21), CCTV-8K (22) are CCTV-category Yangshipin-only streams
-        for (int uhdIdx : new int[]{20, 21, 22}) {
+        // Local channels (20..40) are Yangshipin-only
+        int firstLocal = ChannelCatalog.categoryOffset(ChannelCatalog.Category.LOCAL);
+        assertEquals(20, firstLocal);
+        assertTrue(ChannelCatalog.yspAvailable(firstLocal));
+        assertFalse(ChannelCatalog.hasBothSources(firstLocal));
+        assertEquals(ChannelCatalog.SOURCE_YSP, ChannelCatalog.defaultSource(firstLocal));
+        assertTrue(ChannelCatalog.usesYsp(firstLocal, ChannelCatalog.SOURCE_CCTV));
+        assertEquals("https://www.yangshipin.cn/tv/home?pid=600002309",
+                ChannelCatalog.resolveUrl(firstLocal, ChannelCatalog.SOURCE_CCTV));
+
+        // UHD 4K/8K channels (41..43) are dedicated UHD-category Yangshipin-only streams
+        for (int uhdIdx : new int[]{41, 42, 43}) {
+            assertEquals(ChannelCatalog.Category.UHD, ChannelCatalog.get(uhdIdx).category);
             assertFalse(ChannelCatalog.get(uhdIdx).local);
             assertTrue(ChannelCatalog.yspAvailable(uhdIdx));
             assertFalse(ChannelCatalog.hasBothSources(uhdIdx));
@@ -93,15 +120,6 @@ public class ChannelCatalogTest {
             assertTrue(ChannelCatalog.usesYsp(uhdIdx, ChannelCatalog.SOURCE_CCTV));
             assertTrue(ChannelCatalog.resolveUrl(uhdIdx, ChannelCatalog.SOURCE_CCTV).contains("yangshipin.cn"));
         }
-
-        // Local channels (23..43) are Yangshipin-only
-        int firstLocal = ChannelCatalog.CCTV_COUNT;
-        assertTrue(ChannelCatalog.yspAvailable(firstLocal));
-        assertFalse(ChannelCatalog.hasBothSources(firstLocal));
-        assertEquals(ChannelCatalog.SOURCE_YSP, ChannelCatalog.defaultSource(firstLocal));
-        assertTrue(ChannelCatalog.usesYsp(firstLocal, ChannelCatalog.SOURCE_CCTV));
-        assertEquals("https://www.yangshipin.cn/tv/home?pid=600002309",
-                ChannelCatalog.resolveUrl(firstLocal, ChannelCatalog.SOURCE_CCTV));
     }
 
     @Test

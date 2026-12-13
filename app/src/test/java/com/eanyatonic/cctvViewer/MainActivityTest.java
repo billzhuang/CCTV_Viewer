@@ -229,29 +229,44 @@ public class MainActivityTest {
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // picks first local channel (idx 20)
         assertEquals(View.GONE, drawer.getVisibility());
 
-        // Reopen while on local channel (idx 20) -> focuses Local directly; test Drawer -> CCTV (0), Menu (2), Settings (3)
+        // Reopen while on local channel (idx 20) -> focuses Local directly;
+        // then test Drawer -> UHD (2), CCTV (0), Menu (3), Settings (4)
+        LinearLayout uhd = activity.findViewById(R.id.subMenuUhd);
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         assertTrue(local.hasFocus());
         press(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // idx 2 (4K频道)
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertTrue(uhd.hasFocus());
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // wrap within 4K channels
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // select 4K channel (idx 42)
+        assertEquals(View.GONE, drawer.getVisibility());
+
+        // Reopen while on 4K channel -> focuses UHD directly, then switch back to CCTV
+        press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
+        assertTrue(uhd.hasFocus());
+        press(activity, KeyEvent.KEYCODE_DPAD_LEFT);
+        press(activity, KeyEvent.KEYCODE_DPAD_UP); // idx 1 (Local)
         press(activity, KeyEvent.KEYCODE_DPAD_UP); // idx 0 (CCTV)
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         assertTrue(cctv.hasFocus());
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER); // select CCTV channel
         assertEquals(View.GONE, drawer.getVisibility());
 
-        // Open drawer -> index 2 (网页菜单) -> launches menuOverlay
+        // Open drawer -> index 3 (网页菜单) -> launches menuOverlay
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         press(activity, KeyEvent.KEYCODE_DPAD_LEFT);
-        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // 1
-        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // 2
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // 1 (Local)
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // 2 (4K)
+        press(activity, KeyEvent.KEYCODE_DPAD_DOWN); // 3 (网页菜单)
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         assertEquals(View.VISIBLE, activity.findViewById(R.id.menuOverlay).getVisibility());
         press(activity, KeyEvent.KEYCODE_BACK);
 
-        // Open drawer -> index 3 (设置) -> starts SettingsActivity
+        // Open drawer -> index 4 (设置) -> starts SettingsActivity
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         press(activity, KeyEvent.KEYCODE_DPAD_LEFT);
-        press(activity, KeyEvent.KEYCODE_DPAD_UP); // 0 -> 3
+        press(activity, KeyEvent.KEYCODE_DPAD_UP); // 0 -> 4 (设置)
         press(activity, KeyEvent.KEYCODE_DPAD_CENTER);
         ShadowActivity shadowActivity = Shadows.shadowOf(activity);
         Intent started = shadowActivity.getNextStartedActivity();

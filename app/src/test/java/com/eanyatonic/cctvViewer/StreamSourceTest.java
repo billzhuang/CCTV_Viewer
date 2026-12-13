@@ -16,8 +16,8 @@ public class StreamSourceTest {
         ChannelCatalog.Channel cctv1 = ChannelCatalog.get(0);
         ChannelCatalog.Channel cctv3 = ChannelCatalog.get(2);
         ChannelCatalog.Channel cctv4Eu = ChannelCatalog.get(18);
-        ChannelCatalog.Channel cctv4k = ChannelCatalog.get(20);
-        ChannelCatalog.Channel btv = ChannelCatalog.get(ChannelCatalog.CCTV_COUNT);
+        ChannelCatalog.Channel cctv4k = ChannelCatalog.get(ChannelCatalog.categoryOffset(ChannelCatalog.Category.UHD));
+        ChannelCatalog.Channel btv = ChannelCatalog.get(ChannelCatalog.categoryOffset(ChannelCatalog.Category.LOCAL));
 
         // Yangshipin source metadata & support
         assertEquals("ysp", StreamSource.YANGSHIPIN.id());

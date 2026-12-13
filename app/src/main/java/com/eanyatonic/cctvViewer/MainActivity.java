@@ -147,19 +147,21 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout DrawerLayoutDetailed;
     private LinearLayout SubMenuCCTV;
     private LinearLayout SubMenuLocal;
+    private LinearLayout SubMenuUhd;
+    private LinearLayout[] categorySubMenus;
+    private View[] categoryScrolls;
     private TextView CoreText;
 
     private int menuOverlaySelectedIndex = 0;
     private int DrawerLayoutSelectedIndex = 0;
-    private int SubMenuCCTVSelectedIndex = 0;
-    private int SubMenuLocalSelectedIndex = 0;
+    private final int[] categorySelectedIndex = new int[ChannelCatalog.Category.values().length];
 
     // 可自定义设置项
     private int TEXT_SIZE = 22;
     private float uiScale = 1f; // 屏幕短边/1080，用于把字号换算成 px
     private float textScale = 1f; // 全局字体缩放（TEXT_SIZE / 22）
     private int accentColor = 0xFF5DA9E9; // 主题强调色（焦点/进度条等）
-    private int activeCategory = 0; // 当前展开的一级类别：0 央视 / 1 地方
+    private int activeCategory = 0; // 当前展开的一级类别：0 央视 / 1 地方 / 2 4K
     private boolean videoMuted = false;
     private Boolean enableDirectChannelChange = false;
     private volatile boolean enableNativePlayer = true;
@@ -285,20 +287,29 @@ public class MainActivity extends AppCompatActivity {
         // 初始化 DrawerLayoutDetailed
         DrawerLayoutDetailed = findViewById(R.id.DrawerLayoutDetailed);
 
-        // 初始化 CCTV 子菜单
+        // 初始化各频道分类子菜单（央视 / 地方 / 4K）
         SubMenuCCTV = findViewById(R.id.subMenuCCTV);
-
-        // 初始化 Local 子菜单
         SubMenuLocal = findViewById(R.id.subMenuLocal);
+        SubMenuUhd = findViewById(R.id.subMenuUhd);
+        categorySubMenus = new LinearLayout[]{SubMenuCCTV, SubMenuLocal, SubMenuUhd};
+        categoryScrolls = new View[]{
+                findViewById(R.id.CCTVScroll),
+                findViewById(R.id.LocalScroll),
+                findViewById(R.id.UhdScroll)
+        };
 
         // 初始化 CoreText
         CoreText = findViewById(R.id.CoreText);
         setTvTextSize(CoreText, 14);
 
-        // 中央台频道列表
-        String[] firstDrawer = {
-                "央视频道", "地方频道", "网页菜单", "设置"
-        };
+        // 一级分类菜单（分类标题由 ChannelCatalog.Category 驱动 + 网页菜单 + 设置）
+        ChannelCatalog.Category[] categories = ChannelCatalog.Category.values();
+        String[] firstDrawer = new String[categories.length + 2];
+        for (int i = 0; i < categories.length; i++) {
+            firstDrawer[i] = categories[i].title;
+        }
+        firstDrawer[categories.length] = "网页菜单";
+        firstDrawer[categories.length + 1] = "设置";
 
         // 动态生成中央台按钮和地方台按钮
         for (String channel : firstDrawer) {
@@ -320,17 +331,14 @@ public class MainActivity extends AppCompatActivity {
 
         // 频道列与节目表列同宽；抽屉总宽由内容撑开（wrap_content），符合 Android TV 多栏导视比例
         int channelColWidth = (int) (420 * uiScale);
-        findViewById(R.id.CCTVScroll).getLayoutParams().width = channelColWidth;
-        findViewById(R.id.LocalScroll).getLayoutParams().width = channelColWidth;
+        for (View scroll : categoryScrolls) {
+            scroll.getLayoutParams().width = channelColWidth;
+        }
         EpgScheduleScroll.getLayoutParams().width = channelColWidth;
 
-        // 动态生成中央台与地方台频道项（来源统一由 ChannelCatalog 管理）
+        // 动态生成各分类频道项（来源统一由 ChannelCatalog 管理）
         for (ChannelCatalog.Channel ch : ChannelCatalog.all()) {
-            if (!ch.local) {
-                SubMenuCCTV.addView(buildChannelItem(ch.index + 1, ch.displayName));
-            } else {
-                SubMenuLocal.addView(buildChannelItem(ch.index + 1, ch.displayName));
-            }
+            categorySubMenus[ch.category.ordinal()].addView(buildChannelItem(ch.index + 1, ch.displayName));
         }
 
         // 读取系统 WebView 版本（完全移除 X5 内核；Chromium < 75 开启负 DTS 兼容补丁）
@@ -745,8 +753,8 @@ public class MainActivity extends AppCompatActivity {
                 }
                 return true;
             }
-            if (DrawerLayout.hasFocus() && !SubMenuCCTV.hasFocus() && !SubMenuLocal.hasFocus()
-                    && !DrawerLayoutDetailed.hasFocus()) {
+            int focusedCat = focusedCategorySubMenu();
+            if (DrawerLayout.hasFocus() && focusedCat < 0 && !DrawerLayoutDetailed.hasFocus()) {
                 // DrawerLayout具有焦点
                 if (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT
                         || event.getKeyCode() == KeyEvent.KEYCODE_B) {
@@ -756,60 +764,30 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
                     int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-                    DrawerLayoutSelectedIndex = TvStyleHelper.wrapIndex(DrawerLayoutSelectedIndex, delta, 4);
+                    DrawerLayoutSelectedIndex = TvStyleHelper.wrapIndex(
+                            DrawerLayoutSelectedIndex, delta, DrawerLayout.getChildCount());
                     DrawerLayout.getChildAt(DrawerLayoutSelectedIndex).requestFocus();
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                         || event.getKeyCode() == KeyEvent.KEYCODE_ENTER
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    // 中间键,执行按钮操作
-                    switch (DrawerLayoutSelectedIndex) {
-                        case 0:
-                            // 中央频道
-                            DrawerLayoutDetailed.setVisibility(View.VISIBLE);
-                            findViewById(R.id.subMenuCCTV).setVisibility(View.VISIBLE);
-                            findViewById(R.id.CCTVScroll).setVisibility(View.VISIBLE);
-                            findViewById(R.id.subMenuLocal).setVisibility(View.GONE);
-                            findViewById(R.id.LocalScroll).setVisibility(View.GONE);
-                            SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
-                            activeCategory = 0;
-                            refreshTopSelection();
-                            refreshChannelSelection();
-                            setEpgColumnsVisible(true);
-                            populateEpg(SubMenuCCTVSelectedIndex);
-                            fetchSubtitles();
-                            break;
-                        case 1:
-                            // 地方频道
-                            DrawerLayoutDetailed.setVisibility(View.VISIBLE);
-                            findViewById(R.id.subMenuCCTV).setVisibility(View.GONE);
-                            findViewById(R.id.CCTVScroll).setVisibility(View.GONE);
-                            findViewById(R.id.subMenuLocal).setVisibility(View.VISIBLE);
-                            findViewById(R.id.LocalScroll).setVisibility(View.VISIBLE);
-                            SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
-                            activeCategory = 1;
-                            refreshTopSelection();
-                            refreshChannelSelection();
-                            setEpgColumnsVisible(true);
-                            populateEpg(SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT);
-                            fetchSubtitles();
-                            break;
-                        case 2:
-                            // 网页菜单：拉起底部功能菜单
-                            showChannelList();
-                            showMenuOverlay();
-                            break;
-                        case 3:
-                            // 设置：直接进入设置界面
-                            showChannelList();
-                            startActivity(new Intent(this, SettingsActivity.class));
-                            break;
-                        default:
-                            break;
+                    int catCount = ChannelCatalog.Category.values().length;
+                    if (DrawerLayoutSelectedIndex < catCount) {
+                        ChannelCatalog.Category cat = ChannelCatalog.Category.values()[DrawerLayoutSelectedIndex];
+                        openCategoryColumn(cat);
+                    } else if (DrawerLayoutSelectedIndex == catCount) {
+                        // 网页菜单：拉起底部功能菜单
+                        showChannelList();
+                        showMenuOverlay();
+                    } else if (DrawerLayoutSelectedIndex == catCount + 1) {
+                        // 设置：直接进入设置界面
+                        showChannelList();
+                        startActivity(new Intent(this, SettingsActivity.class));
                     }
                     return true;
                 }
-            } else if (SubMenuCCTV.hasFocus()) {
+            } else if (focusedCat >= 0) {
+                ChannelCatalog.Category cat = ChannelCatalog.Category.values()[focusedCat];
                 if (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_B) {
                     // 返回键直接关闭抽屉
                     showChannelList();
@@ -820,44 +798,16 @@ public class MainActivity extends AppCompatActivity {
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
                         || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
                     int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-                    SubMenuCCTVSelectedIndex = TvStyleHelper.wrapIndex(
-                            SubMenuCCTVSelectedIndex, delta, ChannelCatalog.CCTV_COUNT);
-                    SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
-                    populateEpg(SubMenuCCTVSelectedIndex);
+                    int next = TvStyleHelper.wrapIndex(
+                            categorySelectedIndex[focusedCat], delta, ChannelCatalog.categoryCount(cat));
+                    categorySelectedIndex[focusedCat] = next;
+                    categorySubMenus[focusedCat].getChildAt(next).requestFocus();
+                    populateEpg(ChannelCatalog.globalIndex(cat, next));
                     return true;
                 } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
                         || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
                     // 确认键换台
-                    currentLiveIndex = SubMenuCCTVSelectedIndex;
-                    loadLiveUrl();
-                    saveCurrentLiveIndex();
-                    showChannelList();
-                    return true;
-                } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_RIGHT) {
-                    // 右键进入 EPG 日期列
-                    enterDateColumn();
-                    return true;
-                }
-            } else if (SubMenuLocal.hasFocus()) {
-                if (event.getKeyCode() == KeyEvent.KEYCODE_BACK || event.getKeyCode() == KeyEvent.KEYCODE_B) {
-                    // 返回键直接关闭抽屉
-                    showChannelList();
-                    return true;
-                } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_LEFT) {
-                    DrawerLayout.getChildAt(DrawerLayoutSelectedIndex).requestFocus();
-                    return true;
-                } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP
-                        || event.getKeyCode() == KeyEvent.KEYCODE_DPAD_DOWN) {
-                    int delta = event.getKeyCode() == KeyEvent.KEYCODE_DPAD_UP ? -1 : 1;
-                    SubMenuLocalSelectedIndex = TvStyleHelper.wrapIndex(
-                            SubMenuLocalSelectedIndex, delta, ChannelCatalog.localCount());
-                    SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
-                    populateEpg(SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT);
-                    return true;
-                } else if (event.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER
-                        || event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
-                    // 确认键换台
-                    currentLiveIndex = SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT;
+                    currentLiveIndex = ChannelCatalog.globalIndex(cat, categorySelectedIndex[focusedCat]);
                     loadLiveUrl();
                     saveCurrentLiveIndex();
                     showChannelList();
@@ -1004,41 +954,56 @@ public class MainActivity extends AppCompatActivity {
         showChannelListDPAD(currentLiveIndex);
     }
 
+    private int focusedCategorySubMenu() {
+        for (int i = 0; i < categorySubMenus.length; i++) {
+            if (categorySubMenus[i].hasFocus()) {
+                return i;
+            }
+        }
+        return -1;
+    }
+
+    private void setVisibleCategoryColumn(ChannelCatalog.Category cat) {
+        int target = cat.ordinal();
+        for (int i = 0; i < categorySubMenus.length; i++) {
+            int vis = (i == target) ? View.VISIBLE : View.GONE;
+            categorySubMenus[i].setVisibility(vis);
+            categoryScrolls[i].setVisibility(vis);
+        }
+    }
+
+    private void openCategoryColumn(ChannelCatalog.Category cat) {
+        int ord = cat.ordinal();
+        DrawerLayoutDetailed.setVisibility(View.VISIBLE);
+        setVisibleCategoryColumn(cat);
+        categorySubMenus[ord].getChildAt(categorySelectedIndex[ord]).requestFocus();
+        activeCategory = ord;
+        refreshTopSelection();
+        refreshChannelSelection();
+        setEpgColumnsVisible(true);
+        populateEpg(ChannelCatalog.globalIndex(cat, categorySelectedIndex[ord]));
+        fetchSubtitles();
+    }
+
     private void showChannelListDPAD(int selectIndex) {
         // 显示频道抽屉
         if (!isDrawerOverlayVisible) {
             DrawerLayoutDetailed.setVisibility(View.VISIBLE);
             DrawerLayout.setVisibility(View.VISIBLE);
             isDrawerOverlayVisible = true;
-            if (selectIndex < ChannelCatalog.CCTV_COUNT) {
-                SubMenuCCTV.setVisibility(View.VISIBLE);
-                findViewById(R.id.CCTVScroll).setVisibility(View.VISIBLE);
-                SubMenuCCTV.getChildAt(selectIndex).requestFocus();
-                SubMenuCCTVSelectedIndex = selectIndex;
-                DrawerLayoutSelectedIndex = 0;
-            } else {
-                SubMenuLocal.setVisibility(View.VISIBLE);
-                findViewById(R.id.LocalScroll).setVisibility(View.VISIBLE);
-                SubMenuLocal.getChildAt(selectIndex - ChannelCatalog.CCTV_COUNT).requestFocus();
-                SubMenuLocalSelectedIndex = selectIndex - ChannelCatalog.CCTV_COUNT;
-                DrawerLayoutSelectedIndex = 1;
-            }
+            ChannelCatalog.Category cat = ChannelCatalog.categoryOf(selectIndex);
+            int ord = cat.ordinal();
+            int localPos = ChannelCatalog.indexInCategory(selectIndex);
+            categorySelectedIndex[ord] = localPos;
+            DrawerLayoutSelectedIndex = ord;
             buildDateColumn();
-            activeCategory = DrawerLayoutSelectedIndex == 0 ? 0 : 1;
-            refreshTopSelection();
-            refreshChannelSelection();
-            setEpgColumnsVisible(true);
-            int highlighted = DrawerLayoutSelectedIndex == 0
-                    ? SubMenuCCTVSelectedIndex
-                    : SubMenuLocalSelectedIndex + ChannelCatalog.CCTV_COUNT;
-            populateEpg(highlighted);
-            fetchSubtitles();
+            openCategoryColumn(cat);
         } else {
             DrawerLayout.setVisibility(View.GONE);
-            SubMenuCCTV.setVisibility(View.GONE);
-            SubMenuLocal.setVisibility(View.GONE);
-            findViewById(R.id.LocalScroll).setVisibility(View.GONE);
-            findViewById(R.id.CCTVScroll).setVisibility(View.GONE);
+            for (int i = 0; i < categorySubMenus.length; i++) {
+                categorySubMenus[i].setVisibility(View.GONE);
+                categoryScrolls[i].setVisibility(View.GONE);
+            }
             DrawerLayoutDetailed.setVisibility(View.GONE);
             setEpgColumnsVisible(false);
             isDrawerOverlayVisible = false;
@@ -1204,8 +1169,9 @@ public class MainActivity extends AppCompatActivity {
     private void fetchSubtitles() {
         final String today = EpgRepository.dateKey(0);
         final String yesterday = EpgRepository.dateKey(-1);
-        int start = epgChannelIndex < ChannelCatalog.CCTV_COUNT ? 0 : ChannelCatalog.CCTV_COUNT;
-        int end = epgChannelIndex < ChannelCatalog.CCTV_COUNT ? ChannelCatalog.CCTV_COUNT : ChannelCatalog.count();
+        ChannelCatalog.Category cat = ChannelCatalog.categoryOf(epgChannelIndex);
+        int start = ChannelCatalog.categoryOffset(cat);
+        int end = start + ChannelCatalog.categoryCount(cat);
         for (int i = start; i < end; i++) {
             final int idx = i;
             epgRepo.fetch(idx, today, epg -> {
@@ -1234,9 +1200,9 @@ public class MainActivity extends AppCompatActivity {
         if (live == null || live.isEmpty()) {
             return;
         }
-        LinearLayout item = globalIndex < ChannelCatalog.CCTV_COUNT
-                ? (LinearLayout) SubMenuCCTV.getChildAt(globalIndex)
-                : (LinearLayout) SubMenuLocal.getChildAt(globalIndex - ChannelCatalog.CCTV_COUNT);
+        ChannelCatalog.Category cat = ChannelCatalog.categoryOf(globalIndex);
+        LinearLayout item = (LinearLayout) categorySubMenus[cat.ordinal()]
+                .getChildAt(ChannelCatalog.indexInCategory(globalIndex));
         if (item == null) {
             return;
         }
@@ -1265,11 +1231,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void focusChannelFromEpg() {
-        if (epgChannelIndex < ChannelCatalog.CCTV_COUNT) {
-            SubMenuCCTV.getChildAt(SubMenuCCTVSelectedIndex).requestFocus();
-        } else {
-            SubMenuLocal.getChildAt(SubMenuLocalSelectedIndex).requestFocus();
-        }
+        int ord = ChannelCatalog.categoryOf(epgChannelIndex).ordinal();
+        categorySubMenus[ord].getChildAt(categorySelectedIndex[ord]).requestFocus();
     }
 
     // 字号按屏幕高度换算成 px（1080p 基准），并乘全局字体缩放
@@ -1288,8 +1251,9 @@ public class MainActivity extends AppCompatActivity {
                 setTvTextSize((Button) v, 22);
             }
         }
-        applyChannelColTextSize(SubMenuCCTV);
-        applyChannelColTextSize(SubMenuLocal);
+        for (LinearLayout subMenu : categorySubMenus) {
+            applyChannelColTextSize(subMenu);
+        }
         for (int i = 0; i < EpgDateList.getChildCount(); i++) {
             setTvTextSize((TextView) EpgDateList.getChildAt(i), 22);
         }
@@ -1323,19 +1287,22 @@ public class MainActivity extends AppCompatActivity {
 
     // 频道列：当前正在播放的频道标记为选中
     private void refreshChannelSelection() {
-        for (int i = 0; i < SubMenuCCTV.getChildCount(); i++) {
-            SubMenuCCTV.getChildAt(i).setSelected(i == currentLiveIndex);
-        }
-        for (int i = 0; i < SubMenuLocal.getChildCount(); i++) {
-            SubMenuLocal.getChildAt(i).setSelected((i + ChannelCatalog.CCTV_COUNT) == currentLiveIndex);
+        ChannelCatalog.Category[] categories = ChannelCatalog.Category.values();
+        for (int c = 0; c < categories.length; c++) {
+            int offset = ChannelCatalog.categoryOffset(categories[c]);
+            LinearLayout sub = categorySubMenus[c];
+            for (int i = 0; i < sub.getChildCount(); i++) {
+                sub.getChildAt(i).setSelected((i + offset) == currentLiveIndex);
+            }
         }
     }
 
     // 一级菜单：当前展开的类别标记为选中
     private void refreshTopSelection() {
+        int catCount = ChannelCatalog.Category.values().length;
         LinearLayout first = findViewById(R.id.DrawerLayout);
         for (int i = 0; i < first.getChildCount(); i++) {
-            first.getChildAt(i).setSelected(i == activeCategory && i < 2);
+            first.getChildAt(i).setSelected(i == activeCategory && i < catCount);
         }
     }
 
@@ -1387,8 +1354,9 @@ public class MainActivity extends AppCompatActivity {
                 v.setBackground(channelItemBackground());
             }
         }
-        applyChannelBackground(SubMenuCCTV);
-        applyChannelBackground(SubMenuLocal);
+        for (LinearLayout subMenu : categorySubMenus) {
+            applyChannelBackground(subMenu);
+        }
         for (int i = 0; i < EpgDateList.getChildCount(); i++) {
             EpgDateList.getChildAt(i).setBackground(channelItemBackground());
         }
