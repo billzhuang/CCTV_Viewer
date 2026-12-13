@@ -50,6 +50,7 @@ public final class StreamSniffer {
             "quicktracking",
             "o.alicdn.com/qtsdk",
             "ydh5.yangshipin.cn/brochure",
+            "cctvh5-trace",
             "cctvh5-share",
             "cctvh5-callapp",
             "cctvh5-jsbridge",

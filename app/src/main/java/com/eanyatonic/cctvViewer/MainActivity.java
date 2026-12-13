@@ -417,7 +417,7 @@ public class MainActivity extends AppCompatActivity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setUserAgentString(StreamSniffer.DESKTOP_UA);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
-        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setSupportZoom(false);
         settings.setBuiltInZoomControls(false);
         settings.setDisplayZoomControls(false);
@@ -651,8 +651,8 @@ public class MainActivity extends AppCompatActivity {
                     // 中间键,执行按钮操作
                     switch (menuOverlaySelectedIndex) {
                         case 1:
-                            // 刷新页面 / 重新嗅探流（央视网手动刷新同步清脚本缓存，重置代际与看门狗）
-                            if (activeSource(currentLiveIndex) == StreamSource.CCTV && scriptDiskCache != null) {
+                            // 刷新页面 / 重新嗅探流（手动刷新同步清脚本缓存，重置代际与看门狗）
+                            if (scriptDiskCache != null) {
                                 scriptDiskCache.invalidateAll();
                             }
                             playbackWatchdog.onManualChannelChange(SystemClock.elapsedRealtime());
@@ -1704,7 +1704,7 @@ public class MainActivity extends AppCompatActivity {
             }
             Log.w(TAG, "Stream expired/stalled (" + reason + "), auto-refreshing ch="
                     + currentLiveIndex + " recovery#" + playbackWatchdog.getConsecutiveRecoveries());
-            if (current == StreamSource.CCTV && scriptDiskCache != null) {
+            if (scriptDiskCache != null) {
                 scriptDiskCache.invalidateAll();
             }
             Toast.makeText(this, "直播流已过期，正在自动刷新…", Toast.LENGTH_SHORT).show();
