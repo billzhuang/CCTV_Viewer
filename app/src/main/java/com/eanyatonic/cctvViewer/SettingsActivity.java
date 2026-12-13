@@ -48,6 +48,10 @@ public class SettingsActivity extends AppCompatActivity {
         public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
             setPreferencesFromResource(R.xml.preferences, rootKey);
 
+            Preference versionPref = findPreference("version");
+            if (versionPref != null) {
+                versionPref.setSummary("Version " + BuildConfig.VERSION_NAME + " (" + BuildConfig.VERSION_CODE + ")");
+            }
             Preference systemInfo = findPreference("info");
             if (systemInfo != null) {
                 String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown";

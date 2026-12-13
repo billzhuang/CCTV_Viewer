@@ -81,6 +81,12 @@
 
 ## 更新日志
 
+### v1.9.2（2026-12-13）
+1. **央视频零硬编码静默预续签**：动态读取服务端 `get_live_info` 返回的 `vkey_renew_interval`，到期前 2 分钟通过 `tva.init()` 原地热续签（~0.6s 换新 token，无黑屏重载、无过期弹窗）；支持暂停/恢复自动重装定时器、请求发起时刻快照代际号防串包，异常时无缝退回 403 看门狗。
+2. **WASM / JS 磁盘缓存与三层新鲜度保障**：`ScriptDiskCache` 扩展覆盖央视频 `cmg.worker.js` / `hls.cmg.js` / `*.wasm`，支持 URL 变更瞬时失效、10 分钟后台 `ETag` / `Last-Modified` 校验与手动刷新全量清缓。
+3. **R8 极致瘦身与更多埋点屏蔽**：开启 `minifyEnabled` + `shrinkResources`（Release APK 缩至 **2.2 MB**，Sony TV 实测主进程 ~74 MB PSS / 0 KB Swap），新增拦截 `cctvh5-trace` 与央视网 `p.data.cctv.com` 播放埋点。
+4. **稳定性修复与每日契约巡检**：修复 SPA 热切台后的假“直播流已过期”与退后台生命周期释放；新增 GitHub Actions 每日 09:00 自动巡检（`site-optimization-monitor.yml`）监控央视频/央视网前端契约变动。
+
 ### v1.9.1（2026-12-12）
 1. **彻底移除 X5 与冗余依赖**：删除 `X5.zip`、TBS SDK、`:dexopt`、双 WebView、`Glide`、`Leanback`、`MultiDex` 与冗余布局/权限，重构为现代 `FrameLayout` 布局与深色 `Theme.TvPlayer`。
 2. **修复部分频道仅出声音无画面问题**：识别央视频 `_web.m3u8` / 央视网 `cdrm` 的 WASM 视频切片加密机制，仅将明文 HLS 交给原生 ExoPlayer，加密流自动走零 X5 极简 DOM 裁剪硬件 WebView。

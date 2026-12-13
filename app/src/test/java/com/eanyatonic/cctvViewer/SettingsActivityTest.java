@@ -47,7 +47,9 @@ public class SettingsActivityTest {
         assertNotNull(fragment.findPreference("direct_channel_change"));
         assertNotNull(fragment.findPreference("native_player"));
         assertNotNull(fragment.findPreference("about"));
-        assertNotNull(fragment.findPreference("version"));
+        Preference version = fragment.findPreference("version");
+        assertNotNull(version);
+        assertTrue(version.getSummary().toString().contains(BuildConfig.VERSION_NAME));
         Preference info = fragment.findPreference("info");
         assertNotNull(info);
         assertTrue(info.getSummary().toString().startsWith("Android "));

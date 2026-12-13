@@ -46,7 +46,7 @@
     <Preference
         android:key="version"
         android:title="版本号"
-        android:summary="Version 1.9.1 (ExoPlayer)" />
+        android:summary="Version 1.9.2 (ExoPlayer)" />
     <Preference
         android:key="info"
         android:title="操作系统信息"
