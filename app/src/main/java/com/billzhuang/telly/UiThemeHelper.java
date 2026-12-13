@@ -6,6 +6,7 @@ package com.billzhuang.telly;
 public final class UiThemeHelper {
 
     public static final int DEFAULT_ACCENT_COLOR = 0xFF5DA9E9;
+    public static final int RECOMMENDED_WEBVIEW_MAJOR = 90;
 
     private UiThemeHelper() {
     }
@@ -90,5 +91,22 @@ public final class UiThemeHelper {
         } catch (NumberFormatException ignored) {
             return -1;
         }
+    }
+
+    /**
+     * Formats the Settings "System Info" summary with Android version, ABI, and system WebView version,
+     * appending an upgrade hint when the system WebView is older than {@link #RECOMMENDED_WEBVIEW_MAJOR}.
+     */
+    public static String formatSystemInfoSummary(String androidRelease, String abi, String webViewVersion) {
+        String base = "Android " + (androidRelease != null ? androidRelease : "unknown")
+                + " (" + (abi != null && !abi.isEmpty() ? abi : "unknown") + ")";
+        if (webViewVersion == null || webViewVersion.isEmpty()) {
+            return base;
+        }
+        int major = parseMajorVersion(webViewVersion);
+        String suffix = (major > 0 && major < RECOMMENDED_WEBVIEW_MAJOR)
+                ? "（建议升级至 ≥" + RECOMMENDED_WEBVIEW_MAJOR + "）"
+                : "";
+        return base + " · WebView " + webViewVersion + suffix;
     }
 }

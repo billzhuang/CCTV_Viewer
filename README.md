@@ -29,6 +29,18 @@
 
 ---
 
+## 系统 WebView 要求（重要）
+
+由于央视频和央视网采用 WASM 对 H.264 视频切片加密，`Telly` 选择复用系统 **Android System WebView**（而非内置 41 MB 老旧 X5 内核）以保持 **2.2 MB 体积、0 KB Swap 与硬件解码流畅度**：
+
+- **Android 10+ / 多数近 5 年电视与盒子**：系统自带 WebView 通常已为 Chromium `90～130+`，安装 `Telly` 开箱即用。
+- **老款国行 Android 8/9 电视**（如出厂停留在 Chromium `66` 的 Sony BRAVIA）：
+  - `Telly` 已内置零运行时开销的 `LEGACY_MSE_DTS_FIX_JS`（仅在 WebView `< 75` 时激活）作为基础兜底；
+  - 为获得最佳 1080P 流畅度与最新央视频 WASM 兼容性，建议通过 ADB 或 U 盘一次性安装官方 **Google Android System WebView**（推荐版本 **≥ 90**，如 `133+`，选择匹配电视架构的 `armeabi-v7a` 或 `arm64-v8a` APK）。
+  - 可在 `Telly` 的 **「设置 → 操作系统信息」** 直接查看当前系统 WebView 版本号（低于 `90` 会自动提示建议升级）。
+
+---
+
 ## 遥控器 / 键盘操作
 
 | 按键（遥控器 / 键盘） | 功能 |
@@ -80,6 +92,10 @@
 ---
 
 ## 更新日志
+
+### v3.0.1（2026-12-13）
+1. **设置页展示系统 WebView 版本与升级提示**：在「设置 → 操作系统信息」中自动显示当前系统 WebView 版本，低于 `90` 时给出升级提示，方便排查老国行 Android 8/9 电视兼容问题。
+2. **文档补充**：在 README 补充系统 WebView 版本要求与老电视升级指南。
 
 ### v3.0.0（2026-12-13）
 1. **正式更名为 `Telly` & 全新包名**：应用名升级为 **`Telly`**，`applicationId` 与 Java `namespace` 全部迁移至 `com.billzhuang.telly`（彻底脱离旧包名 `com.eanyatonic.cctvViewer`）。

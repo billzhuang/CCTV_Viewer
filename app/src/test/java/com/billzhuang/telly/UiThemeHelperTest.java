@@ -55,4 +55,29 @@ public class UiThemeHelperTest {
         assertEquals(-1, UiThemeHelper.parseMajorVersion(null));
         assertEquals(-1, UiThemeHelper.parseMajorVersion("abc.1"));
     }
+
+    @Test
+    public void formatsSystemInfoSummaryWithWebViewHint() {
+        assertEquals(
+                "Android 9 (armeabi-v7a) · WebView 133.0.6943.138",
+                UiThemeHelper.formatSystemInfoSummary("9", "armeabi-v7a", "133.0.6943.138"));
+        assertEquals(
+                "Android 10 (arm64-v8a) · WebView 90.0.4430.210",
+                UiThemeHelper.formatSystemInfoSummary("10", "arm64-v8a", "90.0.4430.210"));
+        assertEquals(
+                "Android 9 (armeabi-v7a) · WebView 66.0.3359.158（建议升级至 ≥90）",
+                UiThemeHelper.formatSystemInfoSummary("9", "armeabi-v7a", "66.0.3359.158"));
+        assertEquals(
+                "Android 9 (armeabi-v7a) · WebView 89.0.4389.105（建议升级至 ≥90）",
+                UiThemeHelper.formatSystemInfoSummary("9", "armeabi-v7a", "89.0.4389.105"));
+        assertEquals(
+                "Android 9 (armeabi-v7a) · WebView custom",
+                UiThemeHelper.formatSystemInfoSummary("9", "armeabi-v7a", "custom"));
+        assertEquals(
+                "Android 9 (armeabi-v7a)",
+                UiThemeHelper.formatSystemInfoSummary("9", "armeabi-v7a", null));
+        assertEquals(
+                "Android unknown (unknown)",
+                UiThemeHelper.formatSystemInfoSummary(null, "", ""));
+    }
 }

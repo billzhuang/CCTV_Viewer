@@ -1,6 +1,7 @@
 package com.billzhuang.telly;
 
 import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.os.Build;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewParent;
 import android.view.ViewTreeObserver;
+import android.webkit.WebView;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -55,7 +57,15 @@ public class SettingsActivity extends AppCompatActivity {
             Preference systemInfo = findPreference("info");
             if (systemInfo != null) {
                 String abi = Build.SUPPORTED_ABIS.length > 0 ? Build.SUPPORTED_ABIS[0] : "unknown";
-                systemInfo.setSummary("Android " + Build.VERSION.RELEASE + " (" + abi + ")");
+                String webViewVer = null;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    PackageInfo pkg = WebView.getCurrentWebViewPackage();
+                    if (pkg != null) {
+                        webViewVer = pkg.versionName;
+                    }
+                }
+                systemInfo.setSummary(UiThemeHelper.formatSystemInfoSummary(
+                        Build.VERSION.RELEASE, abi, webViewVer));
             }
             applyColorEntries();
         }
