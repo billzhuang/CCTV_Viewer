@@ -40,11 +40,12 @@ export ANDROID_HOME=/Users/bill/Library/Android/sdk
 | --- | --- |
 | Run Full Quality Gate (Checkstyle + Lint + Tests + 90%+ JaCoCo) | `sh ./gradlew qualityCheck` (or `./scripts/dev.sh check`) |
 | Build Debug APK | `sh ./gradlew assembleDebug` (or `./scripts/dev.sh build`) |
+| Build R8 Release APK | `sh ./gradlew assembleRelease` (`app/build/outputs/apk/release/app-release.apk`) |
 | Run Unit Tests | `sh ./gradlew testDebugUnitTest` (or `./scripts/dev.sh test`) |
 | Run Tests + JaCoCo Coverage | `sh ./gradlew testDebugUnitTest jacocoTestReport` (or `./scripts/dev.sh coverage`) |
 | Boot Headless ARM64 TV Emulator | `./scripts/dev.sh emu-start` (AVD: `sony_tv_sim`, `1920x1080`, `arm64-v8a`; always keep `-no-audio`) |
 | Install & Launch on Emulator | `adb -s emulator-5554 install -r --no-streaming app/build/outputs/apk/debug/app-debug.apk && adb -s emulator-5554 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` |
-| Install & Launch on Sony TV | `adb connect 192.168.52.111:5555 && adb -s 192.168.52.111:5555 install -r app/build/outputs/apk/debug/app-debug.apk && adb -s 192.168.52.111:5555 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` |
+| Deploy R8 Release + Full ART AOT to Sony TV | `adb connect 192.168.52.111:5555 && adb -s 192.168.52.111:5555 install -r app/build/outputs/apk/release/app-release.apk && adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.cctvViewer && adb -s 192.168.52.111:5555 shell am start -n com.billzhuang.cctvViewer/com.eanyatonic.cctvViewer.MainActivity` (or `./scripts/dev.sh tv`) |
 | Capture Visual Verification Frame | `adb -s emulator-5554 exec-out screencap -p > /tmp/emu_check.png` |
 
 Coverage report locations:
@@ -90,6 +91,11 @@ Follow these rules strictly so you never re-introduce previously solved bugs or 
 ### 3.6 ADB Install & Signing Pitfalls
 - **Emulator install hangs:** Google Play Protect (`PackageWarningDialog`) blocks streamed installs on headless emulators. Always pass `--no-streaming` and ensure `verifier_verify_adb_installs=0` and `package_verifier_enable=0` on the AVD.
 - **Signature mismatch (`INSTALL_FAILED_UPDATE_INCOMPATIBLE`):** GitHub Actions uses an ephemeral debug keystore while local builds use `~/.android/debug.keystore`. Uninstall once (`adb uninstall com.billzhuang.cctvViewer`) when switching between CI and local APKs.
+- **Mandatory Full ART AOT Compilation on Every Sony TV Deploy:** Whenever deploying an APK to the physical Sony TV (`192.168.52.111:5555`), always install the R8 Release APK (`assembleRelease`) and **immediately run full ART AOT compilation**:
+  ```bash
+  adb -s 192.168.52.111:5555 shell cmd package compile -m speed -f com.billzhuang.cctvViewer
+  ```
+  Verify `dumpsys package com.billzhuang.cctvViewer | grep status=` reports `[status=speed]` (a fresh `adb install -r` resets the package to `speed-profile` / `quicken` until compiled).
 
 ### 3.7 Mandatory Visual Verification Before Deploying to Physical TV
 Never trust `First frame rendered` logs alone! Before considering any playback change complete:

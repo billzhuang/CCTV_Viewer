@@ -46,7 +46,7 @@
     <Preference
         android:key="version"
         android:title="版本号"
-        android:summary="Version 2.0.0 (28)" />
+        android:summary="Version 2.0.2 (30)" />
     <Preference
         android:key="info"
         android:title="操作系统信息"

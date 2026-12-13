@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="app/src/main/res/drawable/logo.png" width="360" alt="tv logo" />
+  <img src="app/src/main/res/drawable/logo.webp" width="360" alt="tv logo" />
 </p>
 
 <h1 align="center">tv</h1>
