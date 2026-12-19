@@ -9,7 +9,7 @@ APK="$ROOT_DIR/app/build/outputs/apk/debug/app-debug.apk"
 RELEASE_APK="$ROOT_DIR/app/build/outputs/apk/release/app-release.apk"
 PKG="com.billzhuang.telly"
 ACT="com.billzhuang.telly.MainActivity"
-TV_SERIAL="${TV_SERIAL:-192.168.52.111:5555}"
+TV_SERIAL="${TV_SERIAL:-192.168.52.21:5555}"
 EMU_SERIAL="${EMU_SERIAL:-emulator-5554}"
 
 cmd="${1:-help}"
